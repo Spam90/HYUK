@@ -59,11 +59,18 @@ export async function POST(req) {
         503
       );
     }
-    const { data: profile } = await admin
+    const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('stripe_customer_id')
       .eq('id', user.id)
       .maybeSingle();
+    if (profileError) {
+      console.error('[billing/portal] No se pudo leer el perfil:', profileError.message);
+      return json(
+        { ok: false, error: 'No se pudo validar tu perfil de facturación.', code: 'profile_lookup_failed' },
+        500
+      );
+    }
 
     const customerId = profile?.stripe_customer_id;
     if (!customerId) {
@@ -81,7 +88,7 @@ export async function POST(req) {
     const baseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
       (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-      'http://localhost:3000';
+      new URL(req.url).origin;
 
     // 5) Crear la sesión del portal de billing.
     const session = await stripe.billingPortal.sessions.create({

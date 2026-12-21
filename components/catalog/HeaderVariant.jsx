@@ -2,7 +2,7 @@
 
 import { motion } from 'framer-motion';
 import { Store, MapPin, Phone, Clock, ChevronDown, X, Share2 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import ThemeToggle from '@/components/theme/ThemeToggle';
 
 export default function HeaderVariant({  
@@ -12,19 +12,7 @@ export default function HeaderVariant({
   storeUrl = ''
 }) {
   const { theme, banner } = settings;
-  const [currentAnnouncement, setCurrentAnnouncement] = useState(0);
   const [isVisible, setIsVisible] = useState(true);
-
-  // Marquee animation for multiple announcements
-  useEffect(() => {
-    if (!banner?.announcementText || !banner?.showAnnouncementBar) return;
-
-    const interval = setInterval(() => {
-      setCurrentAnnouncement(prev => (prev + 1) % 2); // Toggle between 2 states for demo
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, [banner?.announcementText, banner?.showAnnouncementBar]);
 
   // Compartir tienda: Web Share API nativa con fallback a portapapeles
   const handleShare = async () => {
@@ -45,15 +33,15 @@ export default function HeaderVariant({
 
   const headerStyles = {
     'minimal': {
-      container: 'bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border-b border-gray-200/50 dark:border-zinc-800/50',
+      container: 'relative bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border-b border-gray-200/50 dark:border-zinc-800/50',
       content: 'max-w-7xl mx-auto px-4 py-4',
     },
     'banner-large': {
-      container: 'relative overflow-hidden',
-      content: 'relative z-10 max-w-7xl mx-auto px-4 py-8',
+      container: 'relative isolate overflow-hidden bg-zinc-950',
+      content: 'relative z-10 mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20 lg:py-24',
     },
     'centered-logo': {
-      container: 'bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border-b border-gray-200/50 dark:border-zinc-800/50',
+      container: 'relative bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border-b border-gray-200/50 dark:border-zinc-800/50',
       content: 'max-w-7xl mx-auto px-4 py-6 text-center',
     },
     'floating-card': {
@@ -97,7 +85,7 @@ export default function HeaderVariant({
             className="absolute inset-0 bg-cover bg-center"
             style={{ backgroundImage: `url(${banner.imageUrl})` }}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/70" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/55 to-black/85" />
         </div>
       )}
 
@@ -144,20 +132,25 @@ export default function HeaderVariant({
 
         {/* Banner Large Style */}
         {style === 'banner-large' && (
-          <div className="text-center text-white">
+          <div className="mx-auto max-w-3xl text-center text-white">
             <motion.div
               initial={{ opacity: 0, y: -20 }}
               animate={{ opacity: 1, y: 0 }}
               className="inline-block mb-4"
             >
               <div 
-                className="w-20 h-20 rounded-3xl flex items-center justify-center text-white shadow-2xl mx-auto"
+                className="mx-auto flex h-20 w-20 items-center justify-center overflow-hidden rounded-[1.65rem] border border-white/15 bg-white/10 text-white shadow-2xl backdrop-blur-sm"
                 style={{ 
                   backgroundColor: theme.primaryColor,
                   boxShadow: `0 8px 24px ${theme.primaryColor}60`
                 }}
               >
-                <Store className="w-10 h-10" />
+                {store?.logo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={store.logo_url} alt={`Logo de ${store?.business_name || store?.store_name || 'la tienda'}`} className="h-full w-full object-cover" />
+                ) : (
+                  <Store className="h-9 w-9" />
+                )}
               </div>
             </motion.div>
 
@@ -165,7 +158,7 @@ export default function HeaderVariant({
               initial={{ opacity: 0, y: -20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
-              className="text-4xl font-bold mb-2 tracking-tight"
+              className="mb-3 text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl"
             >
               {store?.business_name || store?.store_name || 'Mi Tienda'}
             </motion.h1>
@@ -175,22 +168,13 @@ export default function HeaderVariant({
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.2 }}
-                className="text-lg text-white/90 mb-4"
+                className="mx-auto mb-6 max-w-2xl text-base leading-relaxed text-white/75 sm:text-lg"
               >
                 {store.tagline}
               </motion.p>
             )}
 
-            {banner?.announcementText && banner?.showAnnouncementBar && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.3 }}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-white/20 backdrop-blur-md rounded-full text-sm font-medium"
-              >
-                <span>{banner.announcementText}</span>
-              </motion.div>
-            )}
+
           </div>
         )}
 

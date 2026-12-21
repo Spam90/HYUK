@@ -27,21 +27,28 @@ INSERT INTO storage.buckets (id, name, public) VALUES ('products', 'products', t
   ON CONFLICT (id) DO NOTHING;
 
 -- Lectura pública (imágenes visibles en el catálogo)
-CREATE POLICY IF NOT EXISTS "Public read banners" ON storage.objects
+DROP POLICY IF EXISTS "Public read banners" ON storage.objects;
+CREATE POLICY "Public read banners" ON storage.objects
   FOR SELECT USING (bucket_id = 'banners');
-CREATE POLICY IF NOT EXISTS "Public read products" ON storage.objects
+DROP POLICY IF EXISTS "Public read products" ON storage.objects;
+CREATE POLICY "Public read products" ON storage.objects
   FOR SELECT USING (bucket_id = 'products');
 
 -- Subida: el dueño solo en su carpeta (auth.uid() = carpeta)
-CREATE POLICY IF NOT EXISTS "Owner upload banners" ON storage.objects
+DROP POLICY IF EXISTS "Owner upload banners" ON storage.objects;
+CREATE POLICY "Owner upload banners" ON storage.objects
   FOR INSERT WITH CHECK (bucket_id = 'banners' AND auth.uid()::text = (storage.foldername(name))[1]);
-CREATE POLICY IF NOT EXISTS "Owner upload products" ON storage.objects
+DROP POLICY IF EXISTS "Owner upload products" ON storage.objects;
+CREATE POLICY "Owner upload products" ON storage.objects
   FOR INSERT WITH CHECK (bucket_id = 'products' AND auth.uid()::text = (storage.foldername(name))[1]);
-CREATE POLICY IF NOT EXISTS "Owner upload store-assets" ON storage.objects
+DROP POLICY IF EXISTS "Owner upload store-assets" ON storage.objects;
+CREATE POLICY "Owner upload store-assets" ON storage.objects
   FOR INSERT WITH CHECK (bucket_id = 'store-assets' AND auth.uid()::text = (storage.foldername(name))[1]);
 
 -- Actualizar/eliminar: solo el dueño del archivo
-CREATE POLICY IF NOT EXISTS "Owner update storage objects" ON storage.objects
+DROP POLICY IF EXISTS "Owner update storage objects" ON storage.objects;
+CREATE POLICY "Owner update storage objects" ON storage.objects
   FOR UPDATE USING (auth.uid()::text = (storage.foldername(name))[1]);
-CREATE POLICY IF NOT EXISTS "Owner delete storage objects" ON storage.objects
+DROP POLICY IF EXISTS "Owner delete storage objects" ON storage.objects;
+CREATE POLICY "Owner delete storage objects" ON storage.objects
   FOR DELETE USING (auth.uid()::text = (storage.foldername(name))[1]);

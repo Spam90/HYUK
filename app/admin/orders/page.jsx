@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Package, Clock, CheckCircle, XCircle, ChefHat, Eye, 
@@ -13,6 +13,15 @@ import { getDbStatus } from '@/lib/db-status';
 import { translateOrderError } from '@/lib/orders';
 
 export const dynamic = 'force-dynamic';
+
+const KANBAN_STYLES = {
+  yellow: { header: 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200', icon: 'text-yellow-600', title: 'text-yellow-900 dark:text-yellow-100', count: 'bg-yellow-200 dark:bg-yellow-800 text-yellow-900 dark:text-yellow-100' },
+  emerald: { header: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200', icon: 'text-emerald-600', title: 'text-emerald-900 dark:text-emerald-100', count: 'bg-emerald-200 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100' },
+  blue: { header: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200', icon: 'text-blue-600', title: 'text-blue-900 dark:text-blue-100', count: 'bg-blue-200 dark:bg-blue-800 text-blue-900 dark:text-blue-100' },
+  purple: { header: 'bg-purple-50 dark:bg-purple-900/20 border-purple-200', icon: 'text-purple-600', title: 'text-purple-900 dark:text-purple-100', count: 'bg-purple-200 dark:bg-purple-800 text-purple-900 dark:text-purple-100' },
+  green: { header: 'bg-green-50 dark:bg-green-900/20 border-green-200', icon: 'text-green-600', title: 'text-green-900 dark:text-green-100', count: 'bg-green-200 dark:bg-green-800 text-green-900 dark:text-green-100' },
+  red: { header: 'bg-red-50 dark:bg-red-900/20 border-red-200', icon: 'text-red-600', title: 'text-red-900 dark:text-red-100', count: 'bg-red-200 dark:bg-red-800 text-red-900 dark:text-red-100' },
+};
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
@@ -29,6 +38,10 @@ export default function OrdersPage() {
   const knownOrderIdsRef = useRef(new Set());
   const isInitialLoadRef = useRef(true);
   const titleTimeoutRef = useRef(null);
+  const toastTimeoutRef = useRef(null);
+  const loadInFlightRef = useRef(false);
+  const profileLoadedRef = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
 
   // Lazy load Supabase client
   const [supabase, setSupabase] = useState(null);
@@ -40,17 +53,12 @@ export default function OrdersPage() {
   }, []);
 
   useEffect(() => {
-    if (supabase) {
-      loadOrders();
-      // Polling cada 12s para detectar nuevos pedidos
-      const interval = setInterval(loadOrders, 12000);
-      return () => clearInterval(interval);
-    }
-  }, [supabase]);
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
 
   // Reproducir sonido de nuevo pedido (Web Audio API - sin assets)
   const playNewOrderSound = () => {
-    if (!soundEnabled) return;
+    if (!soundEnabledRef.current) return;
     try {
       const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioContextCtor();
@@ -92,8 +100,9 @@ export default function OrdersPage() {
     }, 800);
   };
 
-  const loadOrders = async () => {
-    if (!supabase) return;
+  const loadOrders = useCallback(async () => {
+    if (!supabase || loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
 
     try {
       // Si la tabla orders aún no existe, NO consultamos nada (evita 404 en cada poll).
@@ -110,13 +119,14 @@ export default function OrdersPage() {
       }
 
       // Cargar perfil de tienda para tickets (select('*') = solo columnas existentes)
-      if (!storeProfile) {
+      if (!profileLoadedRef.current) {
         const { data: profile } = await supabase
           .from('profiles')
           .select('*')
           .eq('id', user.id)
           .maybeSingle();
         if (profile) setStoreProfile(profile);
+        profileLoadedRef.current = true;
       }
 
       // Prompt 14: listado vía API server-side (auth + tenant derivado de la sesión).
@@ -138,9 +148,10 @@ export default function OrdersPage() {
         );
         if (newPending.length > 0) {
           setNewOrderToast(newPending[0]);
-          if (soundEnabled) playNewOrderSound();
+          if (soundEnabledRef.current) playNewOrderSound();
           flashTitle();
-          setTimeout(() => setNewOrderToast(null), 10000);
+          if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+          toastTimeoutRef.current = setTimeout(() => setNewOrderToast(null), 10000);
         }
       }
 
@@ -153,8 +164,20 @@ export default function OrdersPage() {
       console.error('Error loading orders:', error);
     } finally {
       setLoading(false);
+      loadInFlightRef.current = false;
     }
-  };
+  }, [supabase, router]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    loadOrders();
+    const interval = setInterval(loadOrders, 12000);
+    return () => {
+      clearInterval(interval);
+      if (titleTimeoutRef.current) clearInterval(titleTimeoutRef.current);
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    };
+  }, [supabase, loadOrders]);
 
   const updateOrderStatus = async (orderId, newStatus) => {
     if (!supabase || updatingId) return; // Prompt 14: double-submit guard
@@ -212,6 +235,7 @@ export default function OrdersPage() {
   const getStatusLabel = (status) => {
     switch (status) {
       case 'pending': return 'Pendiente';
+      case 'paid': return 'Pagado';
       case 'preparing': return 'En Preparación';
       case 'ready': return 'Listo / En Camino';
       case 'completed': return 'Completado';
@@ -223,6 +247,7 @@ export default function OrdersPage() {
   const getStatusColor = (status) => {
     switch (status) {
       case 'pending': return 'bg-yellow-100 text-yellow-800 border-yellow-200';
+      case 'paid': return 'bg-emerald-100 text-emerald-800 border-emerald-200';
       case 'preparing': return 'bg-blue-100 text-blue-800 border-blue-200';
       case 'ready': return 'bg-purple-100 text-purple-800 border-purple-200';
       case 'completed': return 'bg-green-100 text-green-800 border-green-200';
@@ -233,7 +258,8 @@ export default function OrdersPage() {
 
   const getNextStatus = (currentStatus) => {
     switch (currentStatus) {
-      case 'pending': return 'preparing';
+      case 'pending':
+      case 'paid': return 'preparing';
       case 'preparing': return 'ready';
       case 'ready': return 'completed';
       default: return null;
@@ -242,7 +268,8 @@ export default function OrdersPage() {
 
   const getNextStatusLabel = (currentStatus) => {
     switch (currentStatus) {
-      case 'pending': return 'Iniciar Preparación';
+      case 'pending':
+      case 'paid': return 'Iniciar Preparación';
       case 'preparing': return 'Marcar Listo';
       case 'ready': return 'Marcar Completado';
       default: return null;
@@ -251,7 +278,8 @@ export default function OrdersPage() {
 
   const getNextStatusIcon = (currentStatus) => {
     switch (currentStatus) {
-      case 'pending': return <ChefHat className="w-4 h-4" />;
+      case 'pending':
+      case 'paid': return <ChefHat className="w-4 h-4" />;
       case 'preparing': return <Truck className="w-4 h-4" />;
       case 'ready': return <CheckCircle className="w-4 h-4" />;
       default: return null;
@@ -272,6 +300,7 @@ export default function OrdersPage() {
   const filters = [
     { value: 'all', label: 'Todos', icon: Package, color: 'gray' },
     { value: 'pending', label: 'Pendientes', icon: Clock, color: 'yellow' },
+    { value: 'paid', label: 'Pagados', icon: CreditCard, color: 'emerald' },
     { value: 'preparing', label: 'En Preparación', icon: ChefHat, color: 'blue' },
     { value: 'ready', label: 'Listos', icon: Truck, color: 'purple' },
     { value: 'completed', label: 'Completados', icon: CheckCircle, color: 'green' },
@@ -282,6 +311,13 @@ export default function OrdersPage() {
     if (status === 'all') return orders;
     return orders.filter(order => order.status === status);
   };
+
+  const orderSummary = [
+    { label: 'Pedidos recibidos', value: orders.length, detail: 'Total en tu historial' },
+    { label: 'Por atender', value: orders.filter((order) => ['pending', 'paid'].includes(order.status)).length, detail: 'Requieren una acción' },
+    { label: 'En preparación', value: orders.filter((order) => order.status === 'preparing').length, detail: 'En proceso ahora' },
+    { label: 'Completados', value: orders.filter((order) => order.status === 'completed').length, detail: 'Pedidos finalizados' },
+  ];
 
   if (loading) {
     return (
@@ -324,77 +360,68 @@ export default function OrdersPage() {
         )}
       </AnimatePresence>
 
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-10 lg:py-10">
+        <section className="mb-7 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <h1 className="text-3xl font-bold text-text mb-2">Gestión de Pedidos</h1>
-            <p className="text-text/60">Administra y da seguimiento a los pedidos de tu tienda</p>
+            <div className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Operaciones de venta
+            </div>
+            <h1 className="text-3xl font-semibold tracking-[-0.04em] text-[#17231d] dark:text-white sm:text-[2.5rem]">Pedidos</h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-[#68766e] dark:text-zinc-400">Supervisa cada compra desde que llega hasta que se entrega al cliente.</p>
           </div>
-          
-          {/* Acciones: sonido + vista */}
-          <div className="flex items-center gap-2">
-            {/* Toggle de sonido */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setSoundEnabled(!soundEnabled)}
               title={soundEnabled ? 'Desactivar sonido de nuevos pedidos' : 'Activar sonido de nuevos pedidos'}
-              className={`w-11 h-11 rounded-theme-lg border flex items-center justify-center transition-colors ${
-                soundEnabled
-                  ? 'bg-emerald-500 text-white border-emerald-500'
-                  : 'bg-card text-text/40 border-secondary/10 hover:text-text'
-              }`}
+              aria-pressed={soundEnabled}
+              className={`flex h-10 items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors ${soundEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-400/10 dark:text-emerald-300' : 'border-[#e3e9e2] bg-white text-[#758178] dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'}`}
             >
-              {soundEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              Sonido {soundEnabled ? 'activo' : 'apagado'}
             </button>
-
-            {/* View Toggle */}
-            <div className="flex items-center gap-2 bg-card rounded-theme-lg p-1 border border-secondary/10">
-              <button
-                onClick={() => setViewMode('kanban')}
-                className={`px-4 py-2 rounded-theme-md font-medium transition-all ${
-                  viewMode === 'kanban'
-                    ? 'bg-primary text-white shadow-lg'
-                    : 'text-text/60 hover:text-text'
-                }`}
-              >
-                <Package className="w-4 h-4 inline mr-2" />
-                Kanban
+            <div className="flex items-center gap-1 rounded-xl border border-[#e3e9e2] bg-white p-1 dark:border-zinc-800 dark:bg-zinc-900">
+              <button onClick={() => setViewMode('kanban')} aria-pressed={viewMode === 'kanban'} className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${viewMode === 'kanban' ? 'bg-[#1e3b29] text-white dark:bg-emerald-300 dark:text-[#102016]' : 'text-[#758178] hover:bg-[#f3f6f2] dark:text-zinc-400 dark:hover:bg-zinc-800'}`}>
+                <Package className="mr-1.5 inline h-4 w-4" /> Kanban
               </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`px-4 py-2 rounded-theme-md font-medium transition-all ${
-                  viewMode === 'list'
-                    ? 'bg-primary text-white shadow-lg'
-                    : 'text-text/60 hover:text-text'
-                }`}
-              >
-                <Eye className="w-4 h-4 inline mr-2" />
-                Lista
+              <button onClick={() => setViewMode('list')} aria-pressed={viewMode === 'list'} className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${viewMode === 'list' ? 'bg-[#1e3b29] text-white dark:bg-emerald-300 dark:text-[#102016]' : 'text-[#758178] hover:bg-[#f3f6f2] dark:text-zinc-400 dark:hover:bg-zinc-800'}`}>
+                <Eye className="mr-1.5 inline h-4 w-4" /> Lista
               </button>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section aria-label="Resumen de pedidos" className="mb-7 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {orderSummary.map((item, index) => (
+            <article key={item.label} className="rounded-2xl border border-[#e4e9e3] bg-white p-4 shadow-[0_3px_14px_-10px_rgba(20,40,28,0.22)] dark:border-zinc-800 dark:bg-[#141e19] sm:p-5">
+              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#758178] dark:text-zinc-400 sm:text-[11px]">{item.label}</p>
+              <p className="mt-3 text-2xl font-semibold leading-none tracking-tight text-[#17231d] dark:text-white">{item.value.toLocaleString('es-DO')}</p>
+              <p className="mt-2 text-[11px] text-[#849087] dark:text-zinc-500">{item.detail}</p>
+            </article>
+          ))}
+        </section>
 
         {viewMode === 'kanban' ? (
           /* KANBAN BOARD */
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
             {filters.slice(1).map(({ value, label, icon: Icon, color }) => {
               const statusOrders = getOrdersByStatus(value);
+              const styles = KANBAN_STYLES[color] || KANBAN_STYLES.blue;
               return (
                 <div key={value} className="flex flex-col">
                   {/* Column Header */}
-                  <div className={`flex items-center gap-2 px-4 py-3 rounded-t-xl bg-${color}-50 dark:bg-${color}-900/20 border-b-2 border-${color}-200`}>
-                    <Icon className={`w-5 h-5 text-${color}-600`} />
-                    <h3 className="font-bold text-${color}-900 dark:text-${color}-100">
+                  <div className={`flex items-center gap-2 px-4 py-3 rounded-t-2xl border-b-2 ${styles.header}`}>
+                    <Icon className={`w-5 h-5 ${styles.icon}`} />
+                    <h3 className={`font-bold ${styles.title}`}>
                       {label}
                     </h3>
-                    <span className={`ml-auto px-2 py-0.5 rounded-full text-xs font-bold bg-${color}-200 dark:bg-${color}-800 text-${color}-900 dark:text-${color}-100`}>
+                    <span className={`ml-auto px-2 py-0.5 rounded-full text-xs font-bold ${styles.count}`}>
                       {statusOrders.length}
                     </span>
                   </div>
 
                   {/* Orders in this status */}
-                  <div className="flex-1 bg-gray-50 dark:bg-zinc-900/50 rounded-b-xl p-3 space-y-3 min-h-[500px]">
+                  <div className="min-h-[420px] flex-1 space-y-3 rounded-b-2xl border border-t-0 border-[#e7ece6] bg-[#f0f3ef] p-3 dark:border-zinc-800 dark:bg-[#101813]">
                     <AnimatePresence mode="popLayout">
                       {statusOrders.map((order, index) => (
                         <motion.div
@@ -403,7 +430,7 @@ export default function OrdersPage() {
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.9 }}
                           transition={{ delay: index * 0.05 }}
-                          className="bg-white dark:bg-zinc-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-zinc-700 hover:shadow-md transition-all cursor-pointer"
+                          className="cursor-pointer rounded-2xl border border-[#e5eae4] bg-white p-4 shadow-[0_4px_14px_-12px_rgba(20,40,28,0.35)] transition-all hover:-translate-y-0.5 hover:border-[#cbd8ce] hover:shadow-md dark:border-zinc-800 dark:bg-[#18231d] dark:hover:border-zinc-700"
                           onClick={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}
                         >
                           {/* Order Header */}
@@ -630,7 +657,7 @@ export default function OrdersPage() {
                           >
                             <h4 className="font-bold text-text mb-3">Productos:</h4>
                             <div className="space-y-2">
-                              {order.items.map((item, idx) => (
+                              {Array.isArray(order.items) && order.items.length > 0 ? order.items.map((item, idx) => (
                                 <div key={idx} className="flex justify-between items-start text-sm">
                                   <div className="flex-1">
                                     <p className="font-medium text-text">{item.name}</p>
@@ -640,14 +667,14 @@ export default function OrdersPage() {
                                       </p>
                                     )}
                                     <p className="text-text/50 text-xs">
-                                      Cantidad: {item.quantity} × ${item.price.toFixed(2)}
+                                      Cantidad: {item.quantity} × ${Number(item.price || 0).toFixed(2)}
                                     </p>
                                   </div>
                                   <p className="font-bold text-text">
-                                    ${(item.price * item.quantity).toFixed(2)}
+                                    ${(Number(item.price || 0) * Number(item.quantity || 0)).toFixed(2)}
                                   </p>
                                 </div>
-                              ))}
+                              )) : <p className="text-sm text-text/60">No hay detalles de productos disponibles para este pedido.</p>}
                             </div>
                           </motion.div>
                         )}

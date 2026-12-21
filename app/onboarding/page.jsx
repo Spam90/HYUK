@@ -37,7 +37,7 @@ export default function OnboardingPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!supabase) setSupabase(createClient());
+    setSupabase(createClient());
   }, []);
 
   useEffect(() => {
@@ -138,17 +138,21 @@ const goBack = () => setStep((s) => Math.max(0, s - 1));
           .then((x) => x.json())
           .catch(() => ({}));
         const firstCat = (catR.data || []).find((c) => c.name === 'Productos Destacados') || null;
-        const { error: prodError } = await supabase
-          .from('products')
-          .insert({
-            store_id: user.id,
+        const productResponse = await fetch('/api/admin/products', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             category_id: firstCat?.id || null,
             name: productName.trim(),
-            price: parseFloat(productPrice) || 0,
+            price: Number(productPrice) || 0,
             description: productDesc.trim() || null,
             is_available: true,
-          });
-        if (prodError) throw prodError;
+          }),
+        });
+        const productResult = await productResponse.json().catch(() => ({}));
+        if (!productResponse.ok || !productResult.ok) {
+          throw new Error(productResult.error || 'No se pudo guardar el primer producto.');
+        }
       }
       // 4) Marcar onboarding como completado (middleware)
       const current = await getCurrentSettings(user.id);

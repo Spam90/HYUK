@@ -1,7 +1,7 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { DEFAULT_SETTINGS, BORDER_RADIUS_MAP, FONT_FAMILY_MAP, GOOGLE_FONTS_URL } from '@/lib/theme/defaults';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import { DEFAULT_SETTINGS, DESIGN_PRESETS, BORDER_RADIUS_MAP, FONT_FAMILY_MAP, GOOGLE_FONTS_URL } from '@/lib/theme/defaults';
 
 const ThemeContext = createContext({
   settings: DEFAULT_SETTINGS,
@@ -17,13 +17,13 @@ export default function ThemeProvider({ children, initialSettings = DEFAULT_SETT
   const [settings, setSettings] = useState(initialSettings);
 
   // Merge de settings con defaults para asegurar que todas las keys existan
-  const mergedSettings = {
+  const mergedSettings = useMemo(() => ({
     theme: { ...DEFAULT_SETTINGS.theme, ...settings.theme },
     layout: { ...DEFAULT_SETTINGS.layout, ...settings.layout },
     banner: { ...DEFAULT_SETTINGS.banner, ...settings.banner },
     whatsapp_checkout: { ...DEFAULT_SETTINGS.whatsapp_checkout, ...settings.whatsapp_checkout },
     marketing: { ...DEFAULT_SETTINGS.marketing, ...settings.marketing },
-  };
+  }), [settings]);
 
   // Función para actualizar secciones específicas de settings
   const updateSettings = useCallback((section, updates) => {
@@ -129,7 +129,7 @@ export default function ThemeProvider({ children, initialSettings = DEFAULT_SETT
         // Mantener las variables - el preview usa el mismo documento
       }
     };
-  }, [mergedSettings, settings.theme.backgroundColor]);
+  }, [mergedSettings]);
 
   return (
     <ThemeContext.Provider

@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint --max-warnings 20",
-    "check:env": "node scripts/check-env.mjs"
+    "check:env": "node scripts/check-env.mjs",
+    "test:admin-smoke": "node --test tests/admin-routes-smoke.test.mjs",
+    "test:admin-handlers": "node --test tests/admin-order-handler.test.mjs tests/admin-product-handlers.test.mjs tests/admin-sku-handlers.test.mjs tests/product-limit-migration.test.mjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

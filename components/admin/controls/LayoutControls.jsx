@@ -1,6 +1,6 @@
 'use client';
 
-import { LayoutGrid, List, Columns2, Grid3x3, Rows3, Menu, ShoppingBag, Smartphone } from 'lucide-react';
+import { LayoutGrid, List, Columns2, Grid3x3, Rows3, Menu, ShoppingBag, Smartphone, Scroll } from 'lucide-react';
 import { LAYOUT_TYPE_OPTIONS } from '@/lib/theme/defaults';
 
 // Mapa de iconos para layout types
@@ -73,6 +73,7 @@ export default function LayoutControls({ settings, updateSettings }) {
             { value: 'grid-3-col', icon: Grid3x3, label: 'Grid 3 Col' },
             { value: 'list', icon: List, label: 'Lista' },
             { value: 'cards-large', icon: Rows3, label: 'Tarjetas Grandes' },
+            { value: 'horizontal-scroll', icon: Scroll, label: 'Horizontal' },
           ].map((option) => {
             const Icon = option.icon;
             const isActive = layout.productGrid === option.value;

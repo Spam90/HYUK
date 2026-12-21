@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
-import { ArrowLeft, ExternalLink, LogOut, Settings, Home, ChevronRight } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { ExternalLink, LogOut, Settings, Home, ChevronRight } from 'lucide-react';
 import { getDbStatus } from '@/lib/db-status';
 import { isTrialActive } from '@/lib/config/plans';
 
@@ -28,7 +28,6 @@ const ROUTE_LABELS = {
  */
 export default function AdminHeader() {
   const pathname = usePathname();
-  const router = useRouter();
   const [slug, setSlug] = useState(null);
   const [plan, setPlan] = useState(null);
   const [trialActive, setTrialActive] = useState(false);
@@ -110,23 +109,23 @@ export default function AdminHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800">
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex items-center gap-2 sm:gap-3">
-        {/* Volver al panel */}
-        <button
-          onClick={() => router.push('/admin')}
-          title="Volver al inicio del panel"
-          className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span className="hidden lg:inline">Volver al panel</span>
-        </button>
-
+    <header className="sticky top-0 z-40 border-b border-[#e4e9e3] bg-[#fbfcfa]/95 shadow-[0_5px_24px_-22px_rgba(18,42,29,0.5)] backdrop-blur-xl dark:border-zinc-800 dark:bg-[#101813]/95">
+      <div className="mx-auto flex max-w-[1440px] items-center gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-10">
+        <a href="/admin" className="flex shrink-0 items-center gap-2.5 rounded-xl pr-2 transition-opacity hover:opacity-80" aria-label="HYUK, ir al resumen">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1d3827] text-white shadow-sm dark:bg-emerald-300 dark:text-[#122017]">
+            <span className="text-sm font-black tracking-[-0.08em]">H.</span>
+          </span>
+          <span className="hidden min-[420px]:block">
+            <span className="block text-[13px] font-extrabold leading-none tracking-[0.12em] text-[#1b2a20] dark:text-white">HYUK</span>
+            <span className="mt-1 block text-[9px] font-semibold uppercase tracking-[0.16em] text-[#849087] dark:text-zinc-500">Workspace</span>
+          </span>
+        </a>
+        <span className="hidden h-8 w-px bg-[#e3e9e2] dark:bg-zinc-800 sm:block" />
         {/* Breadcrumb */}
-        <div className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-[#87938a] dark:text-zinc-500">
           <Home className="w-4 h-4 shrink-0 hover:text-gray-700 dark:hover:text-gray-200" />
           <ChevronRight className="w-3 h-3 shrink-0 opacity-40" />
-          <span className="truncate font-semibold text-gray-800 dark:text-gray-200">
+          <span className="truncate font-semibold capitalize text-[#27362c] dark:text-zinc-200">
             {isRoot ? 'Panel' : label}
           </span>
         </div>
@@ -209,6 +208,25 @@ export default function AdminHeader() {
           </div>
         </div>
       </div>
+      <nav aria-label="Navegación del panel" className="border-t border-[#edf0ec] dark:border-zinc-800/80">
+        <div className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-4 py-2 [scrollbar-width:none] sm:px-6 lg:px-10">
+          {Object.entries(ROUTE_LABELS).map(([href, name]) => {
+            const active = href === '/admin' ? pathname === href : pathname?.startsWith(href);
+            return (
+              <a
+                key={href}
+                href={href}
+                aria-current={active ? 'page' : undefined}
+                className={`relative shrink-0 rounded-lg px-3.5 py-2 text-[11px] font-semibold tracking-wide transition-colors ${active
+                  ? 'bg-[#eaf3ec] text-[#245333] dark:bg-emerald-400/10 dark:text-emerald-300'
+                  : 'text-[#78857c] hover:bg-[#f0f4ef] hover:text-[#24382a] dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white'}`}
+              >
+                {name}
+              </a>
+            );
+          })}
+        </div>
+      </nav>
     </header>
   );
 }

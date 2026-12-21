@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Plus, Minus, ShoppingBag, StickyNote } from 'lucide-react';
+import { X, Plus, Minus, ShoppingBag, StickyNote, Check } from 'lucide-react';
+import Image from 'next/image';
 import { formatPrice } from '@/lib/whatsapp/checkout';
 
 /**
@@ -25,7 +26,7 @@ export default function ProductModal({
 
   // Reset al cambiar de producto
   useEffect(() => {
-    if (product) {
+    if (product?.id) {
       setQuantity(1);
       setNotes('');
       setSelected({});
@@ -94,15 +95,21 @@ export default function ProductModal({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-            className="fixed bottom-0 left-0 right-0 z-[70] max-h-[92vh] bg-white dark:bg-zinc-900 rounded-t-3xl shadow-2xl overflow-hidden md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-lg md:mx-auto md:rounded-3xl md:h-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Personalizar ${product.name}`}
+            className="fixed bottom-0 left-0 right-0 z-[70] max-h-[92vh] overflow-hidden rounded-t-[2rem] border border-black/5 bg-white shadow-2xl dark:border-white/10 dark:bg-zinc-900 md:bottom-auto md:left-1/2 md:top-1/2 md:w-[min(92vw,680px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[2rem]"
           >
-            <div className="overflow-y-auto max-h-[86vh]">
+            <div className="max-h-[86vh] overflow-y-auto">
               <div className="md:hidden flex justify-center pt-3 pb-1">
                 <div className="w-12 h-1.5 bg-gray-300 dark:bg-zinc-700 rounded-full" />
               </div>
 
-              <div className="px-5 py-4 border-b border-gray-200 dark:border-zinc-800 flex items-center justify-between bg-white dark:bg-zinc-900">
-                <span className="text-sm font-semibold text-gray-900 dark:text-white">Personaliza tu pedido</span>
+              <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-200 bg-white/95 px-5 py-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">Tu selección</p>
+                  <span className="text-sm font-semibold text-gray-900 dark:text-white">Personaliza tu pedido</span>
+                </div>
                 <button
                   onClick={onClose}
                   className="w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 transition-colors"
@@ -111,23 +118,30 @@ export default function ProductModal({
                 </button>
               </div>
 
-              <div className="p-5 space-y-5">
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 dark:text-white">{product.name}</h3>
-                  {product.description && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{product.description}</p>
+              <div className="space-y-6 p-5 sm:p-7">
+                <div className="flex items-start gap-4">
+                  {product.image_url && (
+                    <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-gray-100 dark:bg-zinc-800 sm:h-28 sm:w-28">
+                      <Image src={product.image_url} alt={product.name} fill sizes="112px" className="object-cover" />
+                    </div>
                   )}
-                  <p className="text-xl font-black mt-2" style={{ color: theme.primaryColor || '#10B981' }}>
-                    {formatPrice(unitPrice, currency)}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">{product.name}</h3>
+                    {product.description && (
+                      <p className="mt-1.5 text-sm leading-relaxed text-gray-500 dark:text-gray-400">{product.description}</p>
+                    )}
+                    <p className="mt-3 text-xl font-bold tracking-tight" style={{ color: theme.primaryColor || '#10B981' }}>
+                      {formatPrice(unitPrice, currency)}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Variantes: hasta 2 grupos */}
                 {optionGroups.length > 0 && (
                   <div className="space-y-4">
                     {optionGroups.slice(0, 2).map((group, gi) => (
-                      <div key={group.key}>
-                        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2 uppercase tracking-wide">
+                      <div key={group.key} className="border-t border-gray-100 pt-4 dark:border-zinc-800">
+                        <p className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-gray-500 dark:text-gray-400">
                           {group.label}
                         </p>
                         <div className="flex flex-wrap gap-2">
@@ -138,13 +152,15 @@ export default function ProductModal({
                               <button
                                 key={vi}
                                 onClick={() => pickOption(gi, vi)}
-                                className={`px-3.5 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${
+                                aria-pressed={isActive}
+                                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-all duration-200 ${
                                   isActive
-                                    ? 'text-white shadow'
-                                    : 'bg-gray-100 dark:bg-zinc-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-zinc-700'
+                                    ? 'border-transparent text-white shadow-sm'
+                                    : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-gray-300 dark:hover:bg-zinc-700'
                                 }`}
                                 style={isActive ? { backgroundColor: theme.primaryColor || '#10B981' } : {}}
                               >
+                                {isActive && <Check className="h-3.5 w-3.5" />}
                                 {val.label}
                                 {delta > 0 && <span className="ml-1 opacity-80">+{formatPrice(delta, currency)}</span>}
                               </button>
@@ -165,7 +181,7 @@ export default function ProductModal({
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Ej: Sin cebolla, extra salsa, etc."
                     rows={2}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-primary/50 resize-none"
+                    className="w-full resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary/50 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary/10 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-white"
                   />
                 </div>
 
@@ -196,7 +212,7 @@ export default function ProductModal({
                 <motion.button
                   whileTap={{ scale: 0.97 }}
                   onClick={handleAdd}
-                  className="w-full py-4 rounded-2xl text-white text-base font-bold shadow-xl flex items-center justify-center gap-2 hover:scale-[1.02] transition-all"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-base font-bold text-white shadow-lg transition-all hover:brightness-95 active:scale-[0.99]"
                   style={{
                     backgroundColor: theme.primaryColor || '#10B981',
                     boxShadow: `0 8px 24px ${theme.primaryColor || '#10B981'}40`,

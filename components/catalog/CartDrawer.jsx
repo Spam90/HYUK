@@ -9,6 +9,7 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 import { formatPrice, generateWhatsAppUrl } from '@/lib/whatsapp/checkout';
 import { fetchCouponByCode, calculateDiscount } from '@/lib/coupons';
 import { track } from '@/lib/analytics';
+import { isHomeDeliveryMethod } from '@/lib/delivery-method.mjs';
 
 export default function CartDrawer({ store, settings, isOpen = true }) {
   const { 
@@ -80,14 +81,19 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
   const finalTotal = Math.max(cartTotal - couponDiscount, 0);
 
   // Zonas de delivery dinámicas (configurables vía settings.theme.deliveryZones)
-  const deliveryZones = settings?.theme?.deliveryZones || [
-    { label: 'Zona Centro', fee: 100 },
-    { label: 'Periferia', fee: 250 },
-    { label: 'Zona Norte', fee: 200 },
-    { label: 'Zona Este', fee: 180 },
-  ];
+  const deliveryZones = Array.isArray(settings?.theme?.deliveryZones)
+    ? settings.theme.deliveryZones.filter((zone) => {
+        const rawFee = zone?.fee ?? zone?.price;
+        const feeText = String(rawFee ?? '');
+        const fee = Number(feeText);
+        return typeof zone?.label === 'string'
+          && zone.label.trim().length > 0
+          && /^[0-9]{1,7}(?:\.[0-9]{1,2})?$/.test(feeText)
+          && Number.isFinite(fee);
+      })
+    : [];
 
-  const isHomeDelivery = deliveryMethod === 'A domicilio' || deliveryMethod === 'Envío a domicilio';
+  const isHomeDelivery = isHomeDeliveryMethod(deliveryMethod);
   const totalWithDelivery = isHomeDelivery ? finalTotal + deliveryFee : finalTotal;
 
   // Aplicar cupón
@@ -100,8 +106,15 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
     const result = await fetchCouponByCode(store?.id, code);
 
     if (result.success) {
-      setActiveCoupon(result.coupon);
-      setCouponCode('');
+      const minimumPurchase = Number(result.coupon.min_purchase) || 0;
+      if (cartTotal < minimumPurchase) {
+        setActiveCoupon(null);
+        setCouponError(`La compra mínima para este cupón es ${formatPrice(minimumPurchase, storeCurrency)}.`);
+        setTimeout(() => setCouponError(''), 3000);
+      } else {
+        setActiveCoupon(result.coupon);
+        setCouponCode('');
+      }
     } else {
       setActiveCoupon(null);
       setCouponError(result.error || 'Cupón no válido');
@@ -137,6 +150,14 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
     }
     if (checkoutConfig.deliveryMethods?.length > 0 && !deliveryMethod) {
       alert('Por favor selecciona el tipo de entrega');
+      setIsSubmitting(false);
+      return;
+    }
+    if (isHomeDelivery && (!deliveryZones.length || !deliveryZone
+      || !deliveryZones.some((zone) => zone.label === deliveryZone.label))) {
+      alert(deliveryZones.length
+        ? 'Por favor selecciona una zona de entrega válida.'
+        : 'La tienda no tiene zonas de entrega configuradas. Contacta con la tienda.');
       setIsSubmitting(false);
       return;
     }
@@ -245,6 +266,13 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
       alert('Por favor selecciona el tipo de entrega');
       return;
     }
+    if (isHomeDelivery && (!deliveryZones.length || !deliveryZone
+      || !deliveryZones.some((zone) => zone.label === deliveryZone.label))) {
+      alert(deliveryZones.length
+        ? 'Por favor selecciona una zona de entrega válida.'
+        : 'La tienda no tiene zonas de entrega configuradas. Contacta con la tienda.');
+      return;
+    }
 
     setIsStripeLoading(true);
     let orderId = null;
@@ -280,6 +308,8 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
       }
 
       // 2) Crear preferencia / checkout de Stripe
+      // Nota: el tracking_token se obtendrá de la orden creada abajo y se
+      // incluirá en la URL de éxito en create-preference (server-side).
       const res = await fetch('/api/checkout/create-preference', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -287,18 +317,14 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
           mode: 'payment',
           storeId: store?.id,
           orderId,
-          items: cartItems,
-          total: totalWithDelivery,
           currency: storeCurrency,
-          description: `${storeName} · Pedido${orderId ? ' #' + orderId : ''}`,
+          description: `${storeName} · Pedido${orderId ? ' #' + orderId : ''}`.slice(0, 120),
           customer: {
             name: customerName,
             phone: customerPhone.trim(),
             address: customerAddress,
             notes: notes.trim(),
           },
-          successUrl: orderId ? `${window.location.origin}/pedido/${orderId}?paid=1` : undefined,
-          cancelUrl: window.location.href,
         }),
       });
 
@@ -345,7 +371,10 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-            className="fixed bottom-0 left-0 right-0 z-50 max-h-[90vh] bg-white dark:bg-zinc-900 rounded-t-3xl shadow-2xl flex flex-col md:left-auto md:right-0 md:top-0 md:bottom-0 md:rounded-t-none md:rounded-l-3xl md:max-w-md"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Carrito y finalización del pedido"
+            className="fixed bottom-0 left-0 right-0 z-50 flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[2rem] border border-black/5 bg-white shadow-2xl dark:border-white/10 dark:bg-zinc-950 md:bottom-0 md:left-auto md:right-0 md:top-0 md:h-full md:max-h-none md:w-full md:max-w-lg md:rounded-none md:rounded-l-[2rem]"
           >
             {/* Header - Drag Handle for Mobile */}
             <div className="md:hidden flex justify-center pt-3 pb-1">
@@ -353,10 +382,10 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
             </div>
 
             {/* Header */}
-            <div className="px-6 py-4 border-b border-gray-200 dark:border-zinc-800 flex items-center justify-between bg-white dark:bg-zinc-900">
+            <div className="flex items-center justify-between border-b border-gray-100 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-950 sm:px-7">
               <div className="flex items-center gap-3">
                 <div 
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white"
+                  className="flex h-11 w-11 items-center justify-center rounded-2xl text-white"
                   style={{ 
                     backgroundColor: theme.primaryColor,
                     boxShadow: `0 2px 8px ${theme.primaryColor}40`
@@ -375,7 +404,8 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
               </div>
               <button
                 onClick={closeCart}
-                className="w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 transition-colors"
+                aria-label="Cerrar carrito"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 transition-colors hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-700"
               >
                 <X className="w-5 h-5 text-gray-600 dark:text-gray-300" />
               </button>
@@ -407,7 +437,7 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
             ) : (
               <>
                 {/* Items List - Tiendanube Style */}
-                <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-5 sm:px-7">
                   {cartItems.map((item) => (
                     <motion.div
                       key={item.key}
@@ -415,7 +445,7 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, x: -50 }}
-                      className="flex gap-3 bg-gray-50 dark:bg-zinc-800/50 rounded-xl p-3 border border-gray-100 dark:border-zinc-800"
+                      className="flex gap-3 rounded-2xl border border-gray-100 bg-gray-50/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/80"
                     >
                       {/* Image - Square */}
                       <div className="w-20 h-20 rounded-lg overflow-hidden relative shrink-0 bg-gray-200 dark:bg-zinc-700">
@@ -492,11 +522,11 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                 </div>
 
                 {/* Checkout Section - Tiendanube Style */}
-                <div className="border-t border-gray-200 dark:border-zinc-800 p-6 space-y-4 bg-white dark:bg-zinc-900">
+                <div className="max-h-[58dvh] shrink-0 space-y-4 overflow-y-auto border-t border-gray-100 bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5 dark:border-zinc-800 dark:bg-zinc-950 sm:px-7 md:max-h-[62dvh]">
                   {/* Coupon Input */}
                   <div>
                     {activeCoupon ? (
-                      <div className="flex items-center justify-between p-3 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-200 dark:border-green-800">
+                      <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-900 dark:bg-emerald-950/30">
                         <div className="flex items-center gap-2">
                           <Percent className="w-4 h-4 text-green-600 dark:text-green-400" />
                           <div>
@@ -528,13 +558,13 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                               onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                               onKeyDown={(e) => e.key === 'Enter' && applyCoupon()}
                               placeholder="Cupón de descuento"
-                              className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-primary/50 uppercase font-medium"
+                              className="w-full rounded-xl border border-gray-200 bg-gray-50 py-3 pl-10 pr-3 text-sm font-semibold uppercase text-gray-900 placeholder:text-gray-400 focus:border-primary/50 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary/10 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
                             />
                           </div>
                           <button
                             onClick={applyCoupon}
                             disabled={couponLoading || !couponCode.trim()}
-                            className="px-4 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-40 transition-all"
+                            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:brightness-95 disabled:opacity-40"
                             style={{ backgroundColor: theme.primaryColor }}
                           >
                             {couponLoading ? '...' : 'Aplicar'}
@@ -592,20 +622,26 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                       <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
                         <Bike className="w-3.5 h-3.5" /> Zona de envío
                       </p>
-                      <select
-                        value={deliveryZone?.label || ''}
-                        onChange={(e) => {
-                          const zone = deliveryZones.find((z) => z.label === e.target.value);
-                          setDeliveryZone(zone || null);
-                          setDeliveryFee(zone ? zone.fee : 0);
-                        }}
-                        className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-900 dark:text-white focus:outline-none focus:border-primary/50"
-                      >
-                        <option value="">Selecciona tu zona</option>
-                        {deliveryZones.map((z, i) => (
-                          <option key={i} value={z.label}>{z.label} - {formatPrice(z.fee)}</option>
-                        ))}
-                      </select>
+                      {deliveryZones.length > 0 ? (
+                        <select
+                          value={deliveryZone?.label || ''}
+                          onChange={(e) => {
+                            const zone = deliveryZones.find((z) => z.label === e.target.value);
+                            setDeliveryZone(zone || null);
+                            setDeliveryFee(zone ? Number(zone.fee ?? zone.price) : 0);
+                          }}
+                          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-900 dark:text-white focus:outline-none focus:border-primary/50"
+                        >
+                          <option value="">Selecciona tu zona</option>
+                          {deliveryZones.map((z, i) => (
+                            <option key={i} value={z.label}>{z.label} - {formatPrice(Number(z.fee ?? z.price))}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                          La tienda todavía no configuró zonas de entrega. Selecciona retiro en local.
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -752,7 +788,7 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                      whileTap={{ scale: 0.98 }}
                      onClick={handleStripeCheckout}
                      disabled={isStripeLoading || isSubmitting || !isOpen}
-                     className="w-full py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center justify-center gap-2 disabled:opacity-60 shadow"
+                     className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white py-3.5 text-sm font-semibold text-gray-800 shadow-sm transition-colors hover:bg-gray-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-gray-100 dark:hover:bg-zinc-800"
                    >
                      {isStripeLoading ? (
                        <span className="animate-pulse">Redirigiendo al pago…</span>
@@ -769,10 +805,10 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                      whileTap={{ scale: 0.98 }}
                      onClick={handleWhatsAppCheckout}
                      disabled={isSubmitting || !isOpen}
-                     className="w-full py-4 text-base font-bold text-white shadow-xl rounded-2xl flex items-center justify-center gap-2 disabled:opacity-60"
+                     className="flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-base font-bold text-white shadow-lg transition-all hover:brightness-95 disabled:opacity-60"
                      style={{ 
                        backgroundColor: '#25D366',
-                       boxShadow: '0 8px 24px rgba(37, 211, 102, 0.4)',
+                       boxShadow: '0 8px 22px rgba(37, 211, 102, 0.2)',
                      }}
                    >
                      {isSubmitting ? (
@@ -780,7 +816,7 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                      ) : (
                        <>
                          <MessageCircle className="w-6 h-6" />
-                         <span className="text-lg">{isOpen ? 'Finalizar compra por WhatsApp' : 'Tienda cerrada en este momento'}</span>
+                         <span>{isOpen ? 'Finalizar compra por WhatsApp' : 'Tienda cerrada en este momento'}</span>
                        </>
                      )}
                    </motion.button>

@@ -26,6 +26,7 @@ export default function ProductModal({
   onClose,
   categories = [],
   editingProduct = null,
+  isSubmitting = false,
 }) {
   const [generatingDescription, setGeneratingDescription] = useState(false);
 
@@ -242,9 +243,10 @@ export default function ProductModal({
             </button>
             <button
               type="submit"
+              disabled={isSubmitting}
               className="flex-1 px-4 py-2.5 rounded-xl bg-primary text-white font-medium shadow-lg hover:shadow-xl transition-all"
             >
-              {editingProduct ? 'Guardar Cambios' : 'Crear Producto'}
+              {isSubmitting ? 'Guardando…' : editingProduct ? 'Guardar Cambios' : 'Crear Producto'}
             </button>
           </div>
         </form>

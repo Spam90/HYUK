@@ -31,14 +31,18 @@ CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 
 -- El dueño puede ver y actualizar sus pedidos
-CREATE POLICY IF NOT EXISTS "Owner read orders" ON orders
+DROP POLICY IF EXISTS "Owner read orders" ON orders;
+CREATE POLICY "Owner read orders" ON orders
   FOR SELECT USING (auth.uid() = store_id);
-CREATE POLICY IF NOT EXISTS "Owner update orders" ON orders
+DROP POLICY IF EXISTS "Owner update orders" ON orders;
+CREATE POLICY "Owner update orders" ON orders
   FOR UPDATE USING (auth.uid() = store_id);
 -- Los clientes (público) pueden crear pedidos y leer (conteos)
-CREATE POLICY IF NOT EXISTS "Public insert orders" ON orders
+DROP POLICY IF EXISTS "Public insert orders" ON orders;
+CREATE POLICY "Public insert orders" ON orders
   FOR INSERT WITH CHECK (true);
-CREATE POLICY IF NOT EXISTS "Public read orders" ON orders
+DROP POLICY IF EXISTS "Public read orders" ON orders;
+CREATE POLICY "Public read orders" ON orders
   FOR SELECT USING (true);
 
 -- Estado 'ready' soportado (misma corrección que schema.sql)

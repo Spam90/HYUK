@@ -15,11 +15,11 @@
 // =============================================================
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createOrderPatchHandler } from '@/lib/admin-order-handler.mjs';
 
 export const dynamic = 'force-dynamic';
 
-// Whitelist de estados reales del proyecto (igual que la RPC set_order_status).
-const VALID_STATUS = ['pending', 'paid', 'preparing', 'ready', 'completed', 'cancelled'];
+// Whitelist de estados reales y transición RPC en lib/admin-order-handler.mjs.
 
 const DETAIL_FIELDS = [
   'id',
@@ -47,26 +47,7 @@ function json(body, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-function safeStatusFrom(errCode) {
-  switch (errCode) {
-    case 'order_not_found':
-      return 404;
-    case 'order_not_yours':
-      return 403;
-    case 'invalid_order_transition':
-    case 'order_insufficient_stock':
-      return 409;
-    case 'invalid_status':
-    case 'invalid_sku':
-    case 'order_quantity_invalid':
-    case 'order_product_invalid':
-    case 'order_option_invalid':
-      return 400;
-    case 'internal_error':
-    default:
-      return 500;
-  }
-}
+const patchOrderStatus = createOrderPatchHandler({ createClient, json });
 
 /** Lee el pedido filtrando por id + store_id del usuario autenticado. */
 async function fetchOwnOrder(supabase, orderId, storeId) {
@@ -119,53 +100,6 @@ export async function GET(request, { params }) {
   }
 }
 
-export async function PATCH(request, { params }) {
-  try {
-    const supabase = createClient();
-    const { data: { user }, error: authErr } = await supabase.auth.getUser();
-    if (authErr || !user) return json({ ok: false, error: 'No autenticado' }, 401);
-
-    const orderId = params?.id;
-    if (!orderId || typeof orderId !== 'string' || orderId.length < 8) {
-      return json({ ok: false, error: 'Pedido no encontrado' }, 404);
-    }
-
-    const body = await request.json().catch(() => ({}));
-    const newStatus = String(body?.status || '').trim().toLowerCase();
-    if (!VALID_STATUS.includes(newStatus)) {
-      return json({ ok: false, error: 'invalid_status', message: 'Estado de pedido inválido' }, 400);
-    }
-
-    // Capa anti-IDOR adicional además de RLS: el pedido debe ser del usuario.
-    const { data: owned } = await supabase
-      .from('orders')
-      .select('id')
-      .eq('id', orderId)
-      .eq('store_id', user.id)
-      .maybeSingle();
-    if (!owned) return json({ ok: false, error: 'Pedido no encontrado' }, 404);
-
-    // RPC TRANSACCIONAL: valida ownership + máquina de estados + inventario
-    // + order_items en la misma transacción. Si el stock falla → ROLLBACK
-    // (el pedido NO queda en el nuevo estado).
-    const { data: rpc, error: rpcErr } = await supabase.rpc('set_order_status', {
-      p_order_id: orderId,
-      p_new_status: newStatus,
-    });
-
-    if (rpcErr) throw rpcErr;
-
-    if (!rpc?.ok) {
-      const http = safeStatusFrom(rpc?.error);
-      return json(
-        { ok: false, error: rpc?.error || 'internal_error', message: 'No se pudo actualizar el pedido' },
-        http
-      );
-    }
-
-    return json({ ok: true, order: rpc?.order || null });
-  } catch (err) {
-    console.error('[api/orders/id] PATCH error:', err?.message);
-    return json({ ok: false, error: 'Error interno al actualizar el pedido' }, 500);
-  }
+export async function PATCH(request, context) {
+  return patchOrderStatus(request, context);
 }

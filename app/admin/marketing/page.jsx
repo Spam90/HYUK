@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Megaphone, Plus, Edit2, Trash2, Percent, DollarSign, Clock,
@@ -40,13 +40,7 @@ export default function MarketingPage() {
     });
   }, []);
 
-  useEffect(() => {
-    if (supabase) {
-      loadData();
-    }
-  }, [supabase]);
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
@@ -78,7 +72,11 @@ export default function MarketingPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [router, supabase]);
+
+  useEffect(() => {
+    if (supabase) loadData();
+  }, [loadData, supabase]);
 
   const [formData, setFormData] = useState({
     code: '',
@@ -237,468 +235,74 @@ const handleDeleteCoupon = async (id) => {
     return { label: 'Activo', cls: 'bg-green-100 text-green-700' };
   };
 
+  const activeCoupons = coupons.filter((coupon) => getCouponStatus(coupon).label === 'Activo').length;
+  const exhaustedCoupons = coupons.filter((coupon) => getCouponStatus(coupon).label === 'Agotado' || getCouponStatus(coupon).label === 'Expirado').length;
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      <div className="min-h-screen bg-background px-5 py-10">
+        <div className="mx-auto max-w-6xl animate-pulse space-y-6">
+          <div className="h-8 w-64 rounded-lg bg-secondary/10" />
+          <div className="grid gap-4 md:grid-cols-3"><div className="h-28 rounded-2xl bg-secondary/10" /><div className="h-28 rounded-2xl bg-secondary/10" /><div className="h-28 rounded-2xl bg-secondary/10" /></div>
+          <div className="h-72 rounded-2xl bg-secondary/10" />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-11 h-11 rounded-theme-xl bg-primary/10 flex items-center justify-center">
-              <Megaphone className="w-6 h-6 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold text-text">Marketing y Fidelización</h1>
-              <p className="text-text/60">Cupones de descuento y promociones para tu tienda</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-2 mb-6 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setActiveTab('coupons')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'coupons'
-                ? 'bg-primary text-white'
-                : 'bg-card text-text hover:bg-secondary/10'
-            }`}
-          >
-            <Tag className="w-4 h-4 inline mr-1.5" />
-            Cupones de Descuento
-          </button>
-          <button
-            onClick={() => setActiveTab('promos')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'promos'
-                ? 'bg-primary text-white'
-                : 'bg-card text-text hover:bg-secondary/10'
-            }`}
-          >
-            <BellRing className="w-4 h-4 inline mr-1.5" />
-            Banners y Popups
-          </button>
-        </div>
-{/* ===== TAB CUPONES ===== */}
-        {activeTab === 'coupons' && (
+    <div className="min-h-screen bg-background text-text">
+      <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8">
+        <header className="mb-8 flex flex-col gap-5 border-b border-secondary/10 pb-7 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-sm text-text/60">
-                {coupons.length} {coupons.length === 1 ? 'cupón creado' : 'cupones creados'}
-              </p>
-              <button
-                onClick={openCreateModal}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-theme-lg font-semibold shadow-lg hover:shadow-xl transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                Nuevo Cupón
-              </button>
-            </div>
-
-            {coupons.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-card rounded-theme-xl p-12 border-2 border-dashed border-secondary/20 text-center"
-              >
-                <Tag className="w-16 h-16 text-secondary/30 mx-auto mb-4" />
-                <h3 className="text-xl font-bold text-text mb-2">Crea tu primer cupón</h3>
-                <p className="text-text/60 max-w-md mx-auto mb-6">
-                  Ofrece descuentos porcentuales o montos fijos. Ej: <b>HYUK10</b> para un 10% de descuento en el primer pedido.
-                </p>
-                <button
-                  onClick={openCreateModal}
-                  className="px-6 py-3 bg-primary text-white rounded-theme-lg font-semibold shadow-lg hover:shadow-xl transition-all"
-                >
-                  + Crear cupón de bienvenida
-                </button>
-              </motion.div>
-            ) : (
-<div className="space-y-3">
-                {coupons.map((coupon, index) => {
-                  const status = getCouponStatus(coupon);
-                  const usage = coupon.max_uses
-                    ? `${coupon.used_count || 0}/${coupon.max_uses} usos`
-                    : `${coupon.used_count || 0} usos`;
-                  return (
-                    <motion.div
-                      key={coupon.id}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: index * 0.05 }}
-                      className="bg-card rounded-theme-xl p-5 border border-secondary/10 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <button
-                            onClick={() => copyCode(coupon.code)}
-                            className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 text-primary font-mono font-bold px-4 py-2 rounded-theme-lg transition-colors"
-                            title="Copiar código"
-                          >
-                            {coupon.code}
-                            {copiedCode === coupon.code ? (
-                              <CheckCircle className="w-4 h-4" />
-                            ) : (
-                              <Copy className="w-4 h-4 opacity-50 group-hover:opacity-100" />
-                            )}
-                          </button>
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${status.cls}`}>
-                            {status.label}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-4 mt-3 text-sm text-text/70 flex-wrap">
-                          <span className="flex items-center gap-1.5 font-semibold">
-                            {coupon.discount_type === 'percent' ? (
-                              <>
-                                <Percent className="w-4 h-4 text-primary" />
-                                {parseFloat(coupon.discount_value).toFixed(0)}% de descuento
-                              </>
-                            ) : (
-                              <>
-                                <DollarSign className="w-4 h-4 text-primary" />
-                                ${parseFloat(coupon.discount_value).toFixed(2)} de descuento
-                              </>
-                            )}
-                          </span>
-                          <span className="flex items-center gap-1.5 text-text/50">
-                            <Clock className="w-3.5 h-3.5" />
-                            {usage}
-                          </span>
-                          {coupon.expires_at && (
-                            <span className="flex items-center gap-1.5 text-text/50">
-                              <CalendarDays className="w-3.5 h-3.5" />
-                              Expira: {new Date(coupon.expires_at).toLocaleDateString('es-DO')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={() => handleToggleCoupon(coupon)}
-                          className={`flex items-center gap-1.5 px-3 py-2 rounded-theme-lg text-xs font-semibold transition-colors ${
-                            coupon.is_active
-                              ? 'bg-green-500 text-white'
-                              : 'bg-gray-200 text-gray-600'
-                          }`}
-                        >
-                          {coupon.is_active ? <ToggleRight className="w-4 h-4" /> : <ToggleLeft className="w-4 h-4" />}
-                          {coupon.is_active ? 'Activo' : 'Inactivo'}
-                        </button>
-                        <button
-                          onClick={() => openEditModal(coupon)}
-                          className="p-2 rounded-theme-lg bg-secondary/10 hover:bg-secondary/20 transition-colors text-text"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteCoupon(coupon.id)}
-                          className="p-2 rounded-theme-lg bg-red-50 hover:bg-red-100 transition-colors text-red-500"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            )}
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary"><Megaphone className="h-3.5 w-3.5" /> Centro de marketing</div>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Marketing y fidelización</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-text/60">Administra incentivos de compra y mensajes visibles en tu catálogo desde un solo lugar.</p>
           </div>
-        )}
-{/* ===== TAB BANNERS / POPUPS ===== */}
-        {activeTab === 'promos' && (
-          <form onSubmit={handleSaveMarketing} className="space-y-6">
-            {/* Barra de anuncio */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-card rounded-theme-xl p-6 border border-secondary/10"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-theme-lg bg-primary/10 flex items-center justify-center">
-                    <BellRing className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-text">Barra de Anuncio Superior</h2>
-                    <p className="text-sm text-text/50">Ticker visible sobre el catálogo</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMarketing({ ...marketing, showAnnouncementBar: !marketing.showAnnouncementBar })}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
-                    marketing.showAnnouncementBar ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-600'
-                  }`}
-                >
-                  {marketing.showAnnouncementBar ? <ToggleRight className="w-5 h-5" /> : <ToggleLeft className="w-5 h-5" />}
-                  {marketing.showAnnouncementBar ? 'Visible' : 'Oculto'}
-                </button>
-              </div>
+          {activeTab === 'coupons' && <button onClick={openCreateModal} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-95"><Plus className="h-4 w-4" /> Crear cupón</button>}
+        </header>
 
-              {marketing.showAnnouncementBar && (
-                <div>
-                  <label className="block text-sm font-medium text-text mb-2">
-                    Texto del anuncio
-                  </label>
-                  <input
-                    type="text"
-                    value={marketing.announcementText}
-                    onChange={(e) => setMarketing({ ...marketing, announcementText: e.target.value })}
-                    placeholder="Ej: 🚚 ¡Envío gratis en pedidos mayores a $1,000!"
-                    className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                  />
-                  <p className="text-xs text-text/40 mt-1">
-                    Aparece en la parte superior de tu catálogo con el color principal de tu tienda
-                  </p>
-                </div>
-              )}
-            </motion.div>
-{/* Popup promocional */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="bg-card rounded-theme-xl p-6 border border-secondary/10"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-theme-lg bg-primary/10 flex items-center justify-center">
-                    <Megaphone className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-text">Popup Promocional</h2>
-                    <p className="text-sm text-text/50">Aviso modal al entrar a la tienda</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMarketing({ ...marketing, showPopup: !marketing.showPopup })}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
-                    marketing.showPopup ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-600'
-                  }`}
-                >
-                  {marketing.showPopup ? <ToggleRight className="w-5 h-5" /> : <ToggleLeft className="w-5 h-5" />}
-                  {marketing.showPopup ? 'Activo' : 'Inactivo'}
-                </button>
-              </div>
+        <section className="mb-7 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-secondary/10 bg-card p-5"><div className="flex items-center justify-between text-sm text-text/55"><span>Cupones creados</span><Tag className="h-4 w-4" /></div><p className="mt-3 text-3xl font-semibold tabular-nums">{coupons.length}</p><p className="mt-1 text-xs text-text/45">Total registrado en tu tienda</p></div>
+          <div className="rounded-2xl border border-secondary/10 bg-card p-5"><div className="flex items-center justify-between text-sm text-text/55"><span>Cupones activos</span><CheckCircle className="h-4 w-4" /></div><p className="mt-3 text-3xl font-semibold tabular-nums">{activeCoupons}</p><p className="mt-1 text-xs text-text/45">Disponibles según su estado actual</p></div>
+          <div className="rounded-2xl border border-secondary/10 bg-card p-5"><div className="flex items-center justify-between text-sm text-text/55"><span>Agotados o expirados</span><Clock className="h-4 w-4" /></div><p className="mt-3 text-3xl font-semibold tabular-nums">{exhaustedCoupons}</p><p className="mt-1 text-xs text-text/45">Revisa sus límites y fechas</p></div>
+        </section>
 
-              {marketing.showPopup && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-text mb-2">Título</label>
-                    <input
-                      type="text"
-                      value={marketing.popupTitle}
-                      onChange={(e) => setMarketing({ ...marketing, popupTitle: e.target.value })}
-                      placeholder="Ej: 🎁 ¡2x1 en Hamburguesas los Jueves!"
-                      className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-text mb-2">Mensaje</label>
-                    <textarea
-                      value={marketing.popupText}
-                      onChange={(e) => setMarketing({ ...marketing, popupText: e.target.value })}
-                      placeholder="Ej: Todos los jueves, 2x1 en hamburguesas. ¡No te lo pierdas!"
-                      rows={3}
-                      className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors resize-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-text mb-2">Texto del botón</label>
-                    <input
-                      type="text"
-                      value={marketing.popupButtonLabel}
-                      onChange={(e) => setMarketing({ ...marketing, popupButtonLabel: e.target.value })}
-                      placeholder="Ej: ¡Quiero mi descuento!"
-                      className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                    />
-                  </div>
-                </div>
-              )}
-            </motion.div>
-{/* Botón guardar */}
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex items-center gap-2 px-6 py-3 bg-primary text-white rounded-theme-lg font-bold shadow-lg hover:shadow-xl transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Guardando...
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-5 h-5" />
-                    Guardar Promociones
-                  </>
-                )}
-              </button>
-            </div>
+        <div className="mb-6 flex flex-wrap gap-2 border-b border-secondary/10 pb-3">
+          <button onClick={() => setActiveTab('coupons')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${activeTab === 'coupons' ? 'bg-primary text-white' : 'bg-card text-text/65 hover:bg-secondary/10'}`}><Tag className="h-4 w-4" /> Cupones</button>
+          <button onClick={() => setActiveTab('promos')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${activeTab === 'promos' ? 'bg-primary text-white' : 'bg-card text-text/65 hover:bg-secondary/10'}`}><BellRing className="h-4 w-4" /> Banners y popups</button>
+        </div>
 
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="bg-blue-50 border border-blue-200 rounded-theme-xl p-6"
-            >
-              <h3 className="font-bold text-blue-900 mb-2">💡 Consejos de Fidelización</h3>
-              <ul className="text-sm text-blue-800 space-y-1">
-                <li>• Usa códigos memorables como <b>BIENVENIDA10</b> o <b>2X1JUEVES</b></li>
-                <li>• El popup aparece solo cuando la tienda lo muestra; también puedes combinarlo con WhatsApp</li>
-                <li>• Limita los usos máximos para controlar promociones de alto costo</li>
-                <li>• Los cupones se aplican automáticamente en el carrito de tus clientes</li>
-              </ul>
-            </motion.div>
-          </form>
-        )}
+        {activeTab === 'coupons' && <section>
+          <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Códigos de descuento</h2><p className="mt-1 text-sm text-text/55">Controla el valor, la vigencia y el uso de cada código.</p></div><span className="rounded-full bg-secondary/10 px-3 py-1 text-xs font-medium text-text/60">{coupons.length} {coupons.length === 1 ? 'cupón' : 'cupones'}</span></div>
+          {coupons.length === 0 ? <div className="rounded-2xl border border-dashed border-secondary/25 bg-card px-6 py-16 text-center"><div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary"><Tag className="h-6 w-6" /></div><h3 className="text-lg font-semibold">Todavía no hay cupones</h3><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-text/55">Crea un código para ofrecer un descuento porcentual o un monto fijo. Podrás limitar sus usos y definir cuándo vence.</p><button onClick={openCreateModal} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Crear primer cupón</button></div> : <div className="overflow-hidden rounded-2xl border border-secondary/10 bg-card">
+            <div className="hidden grid-cols-[minmax(0,1.5fr)_1fr_1fr_auto] gap-4 border-b border-secondary/10 bg-secondary/[0.04] px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-text/45 md:grid"><span>Código y descuento</span><span>Uso</span><span>Vigencia</span><span>Acciones</span></div>
+            <div className="divide-y divide-secondary/10">{coupons.map((coupon, index) => { const status = getCouponStatus(coupon); const usage = coupon.max_uses ? `${coupon.used_count || 0} / ${coupon.max_uses}` : `${coupon.used_count || 0} usos`; return <motion.div key={coupon.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.025, 0.2) }} className="grid gap-4 px-5 py-4 md:grid-cols-[minmax(0,1.5fr)_1fr_1fr_auto] md:items-center">
+              <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><button onClick={() => copyCode(coupon.code)} title="Copiar código" className="inline-flex items-center gap-2 rounded-lg border border-primary/15 bg-primary/[0.06] px-3 py-1.5 font-mono text-sm font-bold tracking-wide text-primary hover:bg-primary/10">{coupon.code}{copiedCode === coupon.code ? <CheckCircle className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5 opacity-55" />}</button><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${status.cls}`}>{status.label}</span></div><p className="mt-2 text-sm font-medium">{coupon.discount_type === 'percent' ? `${Number(coupon.discount_value).toLocaleString('es-DO')}% de descuento` : `${Number(coupon.discount_value).toLocaleString('es-DO', { minimumFractionDigits: 2 })} de descuento`}</p></div>
+              <div><p className="text-xs text-text/45 md:hidden">Usos</p><p className="text-sm font-medium tabular-nums">{usage}</p>{coupon.max_uses ? <div className="mt-2 h-1.5 max-w-28 overflow-hidden rounded-full bg-secondary/10"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, ((coupon.used_count || 0) / coupon.max_uses) * 100)}%` }} /></div> : <p className="mt-1 text-xs text-text/45">Sin límite definido</p>}</div>
+              <div><p className="text-xs text-text/45 md:hidden">Vigencia</p><p className="text-sm">{coupon.expires_at ? new Date(coupon.expires_at).toLocaleDateString('es-DO') : 'Sin expiración'}</p></div>
+              <div className="flex items-center gap-1"><button onClick={() => handleToggleCoupon(coupon)} aria-label={coupon.is_active ? 'Desactivar cupón' : 'Activar cupón'} className={`rounded-lg px-2.5 py-2 text-xs font-semibold ${coupon.is_active ? 'bg-primary/10 text-primary' : 'bg-secondary/10 text-text/60'}`}>{coupon.is_active ? 'Desactivar' : 'Activar'}</button><button onClick={() => openEditModal(coupon)} aria-label="Editar cupón" className="rounded-lg p-2 text-text/55 hover:bg-secondary/10 hover:text-text"><Edit2 className="h-4 w-4" /></button><button onClick={() => handleDeleteCoupon(coupon.id)} aria-label="Eliminar cupón" className="rounded-lg p-2 text-text/45 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button></div>
+            </motion.div>})}</div>
+          </div>}
+        </section>}
+
+        {activeTab === 'promos' && <form onSubmit={handleSaveMarketing} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="space-y-5">
+            <section className="rounded-2xl border border-secondary/10 bg-card p-5 sm:p-6"><div className="mb-5 flex items-start justify-between gap-4"><div><div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><BellRing className="h-5 w-5" /></div><h2 className="text-lg font-semibold">Barra de anuncio</h2><p className="mt-1 text-sm text-text/55">Mensaje horizontal en la parte superior del catálogo.</p></div><button type="button" onClick={() => setMarketing({ ...marketing, showAnnouncementBar: !marketing.showAnnouncementBar })} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${marketing.showAnnouncementBar ? 'bg-primary/10 text-primary' : 'bg-secondary/10 text-text/55'}`}>{marketing.showAnnouncementBar ? 'Visible' : 'Oculta'}</button></div>
+              {marketing.showAnnouncementBar && <div><label className="mb-2 block text-sm font-medium" htmlFor="announcementText">Contenido del anuncio</label><input id="announcementText" maxLength={180} value={marketing.announcementText} onChange={(e) => setMarketing({ ...marketing, announcementText: e.target.value })} placeholder="Escribe un mensaje breve para tus clientes" className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none transition focus:border-primary" /><p className="mt-2 text-right text-xs text-text/40">{marketing.announcementText.length}/180 caracteres</p></div>}
+            </section>
+            <section className="rounded-2xl border border-secondary/10 bg-card p-5 sm:p-6"><div className="mb-5 flex items-start justify-between gap-4"><div><div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Megaphone className="h-5 w-5" /></div><h2 className="text-lg font-semibold">Popup de bienvenida</h2><p className="mt-1 text-sm text-text/55">Presenta una promoción o información al entrar a la tienda.</p></div><button type="button" onClick={() => setMarketing({ ...marketing, showPopup: !marketing.showPopup })} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${marketing.showPopup ? 'bg-primary/10 text-primary' : 'bg-secondary/10 text-text/55'}`}>{marketing.showPopup ? 'Activo' : 'Inactivo'}</button></div>
+              {marketing.showPopup && <div className="space-y-4"><div><label className="mb-2 block text-sm font-medium" htmlFor="popupTitle">Título</label><input id="popupTitle" maxLength={90} value={marketing.popupTitle} onChange={(e) => setMarketing({ ...marketing, popupTitle: e.target.value })} className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none focus:border-primary" /></div><div><label className="mb-2 block text-sm font-medium" htmlFor="popupText">Mensaje</label><textarea id="popupText" maxLength={400} rows={4} value={marketing.popupText} onChange={(e) => setMarketing({ ...marketing, popupText: e.target.value })} className="w-full resize-y rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none focus:border-primary" /><p className="mt-1 text-right text-xs text-text/40">{marketing.popupText.length}/400 caracteres</p></div><div><label className="mb-2 block text-sm font-medium" htmlFor="popupButtonLabel">Texto del botón</label><input id="popupButtonLabel" maxLength={32} value={marketing.popupButtonLabel} onChange={(e) => setMarketing({ ...marketing, popupButtonLabel: e.target.value })} className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none focus:border-primary" /></div></div>}
+            </section>
+            <div className="flex justify-end"><button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{saving ? 'Guardando...' : 'Guardar configuración'}</button></div>
+          </div>
+          <aside className="h-fit rounded-2xl border border-secondary/10 bg-card p-5"><p className="text-xs font-semibold uppercase tracking-wider text-text/45">Vista previa</p><h3 className="mt-1 text-base font-semibold">Mensajes de tu catálogo</h3><div className="mt-5 overflow-hidden rounded-xl border border-secondary/10 bg-background"><div className="border-b border-secondary/10 px-3 py-2 text-center text-[10px] font-semibold uppercase tracking-widest text-text/35">Tu tienda</div>{marketing.showAnnouncementBar ? <div className="bg-primary px-3 py-2 text-center text-xs font-medium text-white">{marketing.announcementText || 'Tu anuncio aparecerá aquí'}</div> : <div className="px-3 py-3 text-center text-xs text-text/35">Barra de anuncio oculta</div>}<div className="p-4"><div className="mb-3 h-24 rounded-lg bg-secondary/10" /><div className="h-2 w-3/4 rounded bg-secondary/15" /><div className="mt-2 h-2 w-1/2 rounded bg-secondary/10" />{marketing.showPopup && <div className="mt-4 rounded-xl border border-primary/20 bg-card p-3 shadow-sm"><p className="text-sm font-semibold">{marketing.popupTitle || 'Título del popup'}</p><p className="mt-1 text-xs leading-5 text-text/55">{marketing.popupText || 'El mensaje aparecerá aquí.'}</p><span className="mt-3 inline-block rounded-lg bg-primary px-3 py-1.5 text-[10px] font-semibold text-white">{marketing.popupButtonLabel || 'Continuar'}</span></div>}</div></div><p className="mt-3 text-xs leading-5 text-text/45">Previsualización orientativa. La apariencia final utiliza los colores de tu catálogo.</p></aside>
+        </form>}
       </div>
-{/* ===== MODAL CUPÓN ===== */}
-      <AnimatePresence>
-        {showModal && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
-              onClick={() => setShowModal(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
-            >
-              <div className="bg-card rounded-theme-xl p-6 w-full max-w-lg shadow-2xl pointer-events-auto max-h-[90vh] overflow-y-auto">
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-2xl font-bold text-text">
-                    {editingCoupon ? 'Editar Cupón' : 'Nuevo Cupón'}
-                  </h2>
-                  <button
-                    onClick={() => setShowModal(false)}
-                    className="p-2 rounded-full hover:bg-secondary/10 transition-colors"
-                  >
-                    <X className="w-5 h-5 text-text/60" />
-                  </button>
-                </div>
 
-                <form onSubmit={handleSubmitCoupon} className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-text mb-2">
-                      Código del Cupón *
-                    </label>
-                    <div className="relative">
-                      <Tag className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text/30" />
-                      <input
-                        type="text"
-                        value={formData.code}
-                        onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-                        placeholder="Ej: HYUK10, BIENVENIDA, 2X1JUEVES"
-                        className="w-full pl-10 pr-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text font-mono font-bold uppercase focus:outline-none focus:border-primary transition-colors"
-                        required
-                      />
-                    </div>
-                    <p className="text-xs text-text/40 mt-1">Sin espacios, todo en mayúsculas</p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-text mb-2">Tipo de Descuento</label>
-                      <select
-                        value={formData.discount_type}
-                        onChange={(e) => setFormData({ ...formData, discount_type: e.target.value })}
-                        className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                      >
-                        <option value="percent">Porcentaje (%)</option>
-                        <option value="fixed">Monto fijo ($)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-text mb-2">Valor *</label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text/40 font-bold">
-                          {formData.discount_type === 'percent' ? '%' : '$'}
-                        </span>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={formData.discount_value}
-                          onChange={(e) => setFormData({ ...formData, discount_value: e.target.value })}
-                          className="w-full pl-10 pr-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                          required
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-text mb-2">
-                        Límite de Usos
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={formData.max_uses}
-                        onChange={(e) => setFormData({ ...formData, max_uses: e.target.value })}
-                        placeholder="Ilimitado"
-                        className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-text mb-2">Fecha de Expiración</label>
-                      <input
-                        type="date"
-                        value={formData.expires_at}
-                        onChange={(e) => setFormData({ ...formData, expires_at: e.target.value })}
-                        className="w-full px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-text focus:outline-none focus:border-primary transition-colors"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-center gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.is_active}
-                      onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-                      className="w-5 h-5 rounded border-gray-300 text-primary focus:ring-primary"
-                    />
-                    <span className="text-sm font-medium text-text">Cupón activo</span>
-                  </label>
-
-                  <div className="flex gap-3 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => setShowModal(false)}
-                      className="flex-1 px-4 py-3 rounded-theme-lg border border-secondary/10 text-text font-medium hover:bg-secondary/5 transition-colors"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      className="flex-1 px-4 py-3 rounded-theme-lg bg-primary text-white font-bold shadow-lg hover:shadow-xl transition-all"
-                    >
-                      {editingCoupon ? 'Guardar Cambios' : 'Crear Cupón'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      <AnimatePresence>{showModal && <><motion.button type="button" aria-label="Cerrar modal" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-40 cursor-default bg-black/55 backdrop-blur-sm" onClick={() => setShowModal(false)} /><motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.98 }} className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4"><div className="pointer-events-auto my-auto max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-secondary/10 bg-card p-5 shadow-2xl sm:p-7"><div className="mb-6 flex items-start justify-between"><div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Promociones</p><h2 className="mt-1 text-2xl font-semibold">{editingCoupon ? 'Editar cupón' : 'Nuevo cupón'}</h2><p className="mt-1 text-sm text-text/50">Define las condiciones del código de descuento.</p></div><button type="button" onClick={() => setShowModal(false)} className="rounded-lg p-2 text-text/45 hover:bg-secondary/10"><X className="h-5 w-5" /></button></div>
+        <form onSubmit={handleSubmitCoupon} className="space-y-4"><div><label className="mb-2 block text-sm font-medium" htmlFor="couponCode">Código del cupón</label><input id="couponCode" required maxLength={40} pattern="[A-Z0-9_-]+" title="Usa letras, números, guion o guion bajo, sin espacios" value={formData.code} onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="BIENVENIDA10" className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 font-mono text-sm font-bold uppercase outline-none focus:border-primary" /></div><div className="grid gap-4 sm:grid-cols-2"><div><label className="mb-2 block text-sm font-medium" htmlFor="discountType">Tipo de descuento</label><select id="discountType" value={formData.discount_type} onChange={(e) => setFormData({ ...formData, discount_type: e.target.value })} className="w-full rounded-xl border border-secondary/15 bg-background px-3 py-3 text-sm outline-none focus:border-primary"><option value="percent">Porcentaje (%)</option><option value="fixed">Monto fijo</option></select></div><div><label className="mb-2 block text-sm font-medium" htmlFor="discountValue">Valor</label><input id="discountValue" required type="number" min="0.01" max={formData.discount_type === 'percent' ? '100' : undefined} step="0.01" value={formData.discount_value} onChange={(e) => setFormData({ ...formData, discount_value: e.target.value })} className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none focus:border-primary" /></div><div><label className="mb-2 block text-sm font-medium" htmlFor="maxUses">Límite de usos</label><input id="maxUses" type="number" min="1" step="1" value={formData.max_uses} onChange={(e) => setFormData({ ...formData, max_uses: e.target.value })} placeholder="Sin límite" className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none focus:border-primary" /></div><div><label className="mb-2 block text-sm font-medium" htmlFor="expiresAt">Fecha de expiración</label><input id="expiresAt" type="date" value={formData.expires_at} onChange={(e) => setFormData({ ...formData, expires_at: e.target.value })} className="w-full rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none focus:border-primary" /></div></div><label className="flex items-center gap-3 rounded-xl border border-secondary/10 p-3 text-sm"><input type="checkbox" checked={formData.is_active} onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })} className="h-4 w-4 accent-[var(--primary)]" /> Activar cupón al guardarlo</label><div className="flex flex-col-reverse gap-2 border-t border-secondary/10 pt-4 sm:flex-row sm:justify-end"><button type="button" onClick={() => setShowModal(false)} className="rounded-xl border border-secondary/15 px-4 py-3 text-sm font-semibold">Cancelar</button><button type="submit" className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white">{editingCoupon ? 'Guardar cambios' : 'Crear cupón'}</button></div></form>
+      </div></motion.div></>}</AnimatePresence>
     </div>
   );
 }

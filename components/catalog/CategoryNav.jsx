@@ -3,71 +3,82 @@
 import { motion } from 'framer-motion';
 import { useState, useRef, useEffect } from 'react';
 
-export default function CategoryNav({ 
-  categories, 
-  activeCategory, 
+export default function CategoryNav({
+  categories,
+  activeCategory,
   onSelectCategory,
-  settings 
+  settings
 }) {
   const [indicatorStyle, setIndicatorStyle] = useState({});
   const navRef = useRef(null);
   const buttonRefs = useRef({});
 
+  const categoryStyle = settings?.layout?.categoryStyle || 'pills-scroll';
+  const primaryColor = settings?.theme?.primaryColor || '#2563EB';
+  const textColor = settings?.theme?.textColor || 'currentColor';
+
   useEffect(() => {
-    if (activeCategory && buttonRefs.current[activeCategory]) {
-      const button = buttonRefs.current[activeCategory];
-      if (button && navRef.current) {
-        const navRect = navRef.current.getBoundingClientRect();
-        const buttonRect = button.getBoundingClientRect();
-        
-        setIndicatorStyle({
-          left: buttonRect.left - navRect.left + navRef.current.scrollLeft,
-          width: buttonRect.width,
-        });
+    const updateIndicator = () => {
+      const activeKey = activeCategory ?? 'all';
+      const button = buttonRefs.current[activeKey];
+      if (!button || !navRef.current) return;
+      const navRect = navRef.current.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      setIndicatorStyle({
+        left: buttonRect.left - navRect.left + navRef.current.scrollLeft,
+        width: buttonRect.width,
+      });
+      if (categoryStyle !== 'grid-icons') {
+        button.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
       }
-    }
-  }, [activeCategory]);
+    };
+
+    updateIndicator();
+    window.addEventListener('resize', updateIndicator);
+    return () => window.removeEventListener('resize', updateIndicator);
+  }, [activeCategory, categoryStyle]);
 
   if (!categories || categories.length === 0) return null;
 
-  return (
-    <div className="sticky top-[64px] z-30 backdrop-blur-md bg-background/80 border-b border-secondary/10">
-      <div className="relative">
-        {/* Animated Indicator - Tiendanube Style */}
-        <motion.div
-          layoutId="categoryIndicator"
-          className="absolute top-3 h-9 rounded-full shadow-md"
-          style={{
-            backgroundColor: settings.theme.primaryColor,
-            boxShadow: `0 2px 8px ${settings.theme.primaryColor}30`,
-          }}
-          animate={indicatorStyle}
-          transition={{
-            type: 'spring',
-            stiffness: 300,
-            damping: 30,
-          }}
-        />
+  const isGrid = categoryStyle === 'grid-icons';
+  const isUnderlined = categoryStyle === 'tabs-underlined';
+  const navClasses = isGrid
+    ? 'grid grid-cols-4 gap-2 px-4 py-3 sm:grid-cols-5 lg:grid-cols-6'
+    : isUnderlined
+      ? 'flex gap-6 overflow-x-auto no-scrollbar border-b border-secondary/10 px-4 pt-3'
+      : 'flex gap-2 overflow-x-auto no-scrollbar px-4 py-3';
 
-        {/* Categories Container - Tiendanube Style */}
-        <div
-          ref={navRef}
-          className="flex gap-2 overflow-x-auto no-scrollbar py-3 px-4"
-        >
+  return (
+    <div className="sticky top-[64px] z-30 border-b border-secondary/10 bg-background/90 backdrop-blur-xl">
+      <div className="relative mx-auto max-w-7xl">
+        {!isGrid && !isUnderlined && (
+          <motion.div
+            aria-hidden="true"
+            className="absolute top-3 h-9 rounded-full"
+            style={{ backgroundColor: primaryColor, boxShadow: `0 5px 18px ${primaryColor}25` }}
+            animate={indicatorStyle}
+            transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+          />
+        )}
+        <div ref={navRef} className={navClasses}>
           {/* All Categories Button */}
         <button
           ref={(el) => {
             if (el) buttonRefs.current['all'] = el;
           }}
-          onClick={() => onSelectCategory('all')}
-          className={`
-            relative z-10 flex items-center gap-2 px-4 py-2 rounded-full
-            text-sm font-medium whitespace-nowrap
-            transition-all duration-200
-          `}
+          onClick={() => onSelectCategory(null)}
+          aria-pressed={!activeCategory}
+          className={`relative z-10 shrink-0 whitespace-nowrap text-sm font-semibold transition-colors ${
+            isGrid
+              ? 'flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3'
+              : isUnderlined
+                ? 'rounded-none border-b-2 px-1 pb-3 pt-2'
+                : 'rounded-full px-4 py-2'
+          }`}
           style={{
-            backgroundColor: activeCategory === 'all' ? settings.theme.primaryColor : 'transparent',
-            color: activeCategory === 'all' ? 'white' : settings.theme.textColor,
+            backgroundColor: isGrid ? (!activeCategory ? `${primaryColor}12` : 'transparent') : (!isUnderlined && !activeCategory ? primaryColor : 'transparent'),
+            borderColor: isGrid ? (!activeCategory ? `${primaryColor}55` : 'var(--secondary)') : (isUnderlined && !activeCategory ? primaryColor : 'transparent'),
+            color: !activeCategory ? (isUnderlined || isGrid ? primaryColor : 'white') : textColor,
           }}
         >
           <span className="relative z-10">Todos</span>
@@ -76,7 +87,7 @@ export default function CategoryNav({
         {/* Category Buttons */}
         {categories.map((category) => {
           const isActive = activeCategory === category.id;
-          
+
           return (
             <button
               key={category.id}
@@ -84,20 +95,24 @@ export default function CategoryNav({
                 if (el) buttonRefs.current[category.id] = el;
               }}
               onClick={() => onSelectCategory(category.id)}
-              className={`
-                relative z-10 flex items-center gap-2 px-4 py-2 rounded-full
-                text-sm font-medium whitespace-nowrap
-                transition-all duration-200
-              `}
+              aria-pressed={isActive}
+              className={`relative z-10 shrink-0 whitespace-nowrap text-sm font-semibold transition-colors ${
+                isGrid
+                  ? 'flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3'
+                  : isUnderlined
+                    ? 'rounded-none border-b-2 px-1 pb-3 pt-2'
+                    : 'rounded-full px-4 py-2'
+              }`}
               style={{
-                backgroundColor: isActive ? settings.theme.primaryColor : 'transparent',
-                color: isActive ? 'white' : settings.theme.textColor,
+                backgroundColor: isGrid ? (isActive ? `${primaryColor}12` : 'transparent') : (!isUnderlined && isActive ? primaryColor : 'transparent'),
+                borderColor: isGrid ? (isActive ? `${primaryColor}55` : 'var(--secondary)') : (isUnderlined && isActive ? primaryColor : 'transparent'),
+                color: isActive ? (isUnderlined || isGrid ? primaryColor : 'white') : textColor,
               }}
             >
-              <span className="relative z-10 text-base">
+              <span className={`relative z-10 ${isGrid ? 'text-xl' : 'text-base'}`}>
                 {category.icon || '📦'}
               </span>
-              <span className="relative z-10">{category.name}</span>
+              <span className={`relative z-10 ${isGrid ? 'text-center text-[11px] leading-tight' : ''}`}>{category.name}</span>
             </button>
           );
         })}

@@ -29,7 +29,7 @@ export default function PhonePreview({ settings }) {
       'font-montserrat': 'Montserrat, sans-serif',
       'font-playfair': 'Playfair Display, serif',
       'font-outfit': 'Outfit, sans-serif',
-      'font-space': 'Space Grotesk, sans-serif',
+      'font-space-grotesk': 'Space Grotesk, sans-serif',
     };
     return fontMap[theme.fontFamily] || fontMap['font-sans'];
   };
@@ -42,9 +42,6 @@ export default function PhonePreview({ settings }) {
     }
     if (layout.layoutType === 'menu_card') {
       return 'grid grid-cols-1 gap-3';
-    }
-    if (layout.layoutType === 'grid_modern') {
-      return 'grid grid-cols-2 gap-2';
     }
     const gridMap = {
       'list': 'flex flex-col gap-2',
@@ -70,7 +67,7 @@ export default function PhonePreview({ settings }) {
   // Helper to get product card style
   const getProductCardClasses = () => {
     const styleMap = {
-      'minimal-border': 'border border-gray-200 dark:border-zinc-700',
+      'minimalist': 'border border-gray-200 dark:border-zinc-700',
       'modern-shadow': 'shadow-md',
       'glassmorphic': 'glass',
       'compact-row': 'flex gap-2',

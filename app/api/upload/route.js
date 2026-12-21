@@ -11,6 +11,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service-role';
 import { RateLimiters, rateLimitResponse } from '@/lib/rate-limit';
+import { validateImageFile } from '@/lib/image-validation.mjs';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -48,14 +49,13 @@ export async function POST(req) {
       return json({ ok: false, error: 'No se recibió ningún archivo' }, 400);
     }
 
-    // Validar tipo
-    if (!file.type.startsWith('image/')) {
-      return json({ ok: false, error: 'El archivo debe ser una imagen' }, 400);
+    // Validar MIME declarado, tamaño y firma binaria real del archivo.
+    const validationError = await validateImageFile(file, MAX_SIZE);
+    if (validationError === 'invalid_size') {
+      return json({ ok: false, error: 'La imagen no debe superar los 8MB y no puede estar vacía' }, 400);
     }
-
-    // Validar tamaño
-    if (file.size > MAX_SIZE) {
-      return json({ ok: false, error: 'La imagen no debe superar los 8MB' }, 400);
+    if (validationError) {
+      return json({ ok: false, error: 'El archivo debe ser una imagen válida (JPEG, PNG, WEBP o GIF)' }, 400);
     }
 
     // Generar nombre único. La cámara del celular suele devolver

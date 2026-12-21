@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { DEFAULT_SETTINGS } from '@/lib/theme/defaults';
+import { getEffectivePlan } from '@/lib/config/plans';
 import { createServiceClient } from '@/lib/supabase/service-role';
 import CatalogView from './CatalogView';
 
@@ -166,11 +167,8 @@ export default async function StorePage({ params }) {
     ...(store.settings || {}),
   };
 
-    // Normalizar a minúscula: la BD pudo tener valores legacy "Pro" (capitalizado).
-    const storePlan = String(store.plan_type || store.plan || 'free').toLowerCase();
-    // Trial vigente → la tienda opera con beneficios Pro (sin límites ni watermark).
-    const trialActive = !!store.trial_ends_at && new Date(store.trial_ends_at).getTime() > Date.now();
-    const effectivePlan = trialActive && storePlan === 'free' ? 'pro' : storePlan;
+  // Un estado de suscripción vencido/cancelado nunca conserva beneficios Pro.
+  const effectivePlan = getEffectivePlan(store);
 
   // ─────────────────────────────────────────────────────────────────────────
   // PROMPT 12 — AUDITORÍA DE PRODUCCIÓN (PII LEAK):

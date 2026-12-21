@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Phone, ShoppingBag, DollarSign, Trophy, RefreshCw, X, Calendar, Users } from 'lucide-react';
+import { Search, Phone, ShoppingBag, DollarSign, Trophy, RefreshCw, X, Calendar, Users, ArrowLeft, TrendingUp } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getOrders } from '@/lib/orders';
 import { getDbStatus } from '@/lib/db-status';
@@ -10,7 +10,7 @@ import { getDbStatus } from '@/lib/db-status';
 export const dynamic = 'force-dynamic';
 
 const MEDALLAS = ['🥇', '🥈', '🥉'];
-const TIER_BG = ['bg-yellow-400/15 border-l-4 border-yellow-400', 'bg-amber-400/10 border-l-4 border-amber-400', 'bg-orange-400/10 border-l-4 border-orange-400'];
+const TIER_BG = ['bg-[#f8faf5]', 'bg-[#fbfcf9]', 'bg-white'];
 
 export default function CustomersPage() {
   const router = useRouter();
@@ -24,7 +24,7 @@ export default function CustomersPage() {
     import('@/lib/supabase/client').then(({ createClient }) => setSupabase(createClient()));
   }, []);
 
-  const loadOrders = async () => {
+  const loadOrders = useCallback(async () => {
     if (!supabase) return;
     setLoading(true);
     try {
@@ -43,8 +43,8 @@ export default function CustomersPage() {
       console.error('Error cargando clientes:', e);
       setOrders([]);
     } finally { setLoading(false); }
-  };
-  useEffect(() => { if (supabase) loadOrders(); }, [supabase]);
+  }, [supabase, router]);
+  useEffect(() => { if (supabase) loadOrders(); }, [supabase, loadOrders]);
 
   const customers = useMemo(() => {
     const map = new Map();
@@ -76,59 +76,63 @@ export default function CustomersPage() {
     window.open(`https://wa.me/${clean}?text=${encodeURIComponent(msg)}`, '_blank');
   };
   const customerOrders = (pc) => orders.filter((o) => String(o.customer_phone || '').replace(/\D/g, '') === pc);
+  const totalSpent = customers.reduce((sum, customer) => sum + customer.spent, 0);
+  const repeatCustomers = customers.filter((customer) => customer.orders > 1).length;
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-zinc-950">
-      <header className="bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800">
-        <div className="max-w-6xl mx-auto px-4 py-5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button onClick={() => router.back()} className="w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700"><X className="w-4 h-4" /></button>
-            <Calendar className="w-6 h-6 text-primary" />
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Librito de Clientes</h1>
-              <p className="text-sm text-gray-500">Clientes agrupados por WhatsApp · ordenados por mayor gasto</p>
+    <div className="min-h-screen bg-[#f4f6f3] text-[#18231e] dark:bg-[#0c1310] dark:text-[#edf4ef]">
+      <header className="border-b border-[#e2e9e2] bg-white/90 backdrop-blur-xl dark:border-zinc-800 dark:bg-[#101914]/90">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <button onClick={() => router.back()} aria-label="Volver" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e2e9e2] bg-white text-[#64736a] transition hover:bg-[#f3f6f2] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"><ArrowLeft className="h-4 w-4" /></button>
+            <div className="min-w-0">
+              <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">Relaciones con clientes</p>
+              <h1 className="text-2xl font-semibold tracking-tight text-[#17231d] dark:text-white sm:text-3xl">Clientes</h1>
+              <p className="mt-0.5 hidden text-sm text-[#7a887e] sm:block">Conoce quiénes compran y cómo evoluciona su relación con tu tienda.</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-sm text-gray-500"><Trophy className="w-5 h-5 text-yellow-400" /><span>{filtered.slice(0, 3).length} destacados</span></div>
+          <button onClick={loadOrders} disabled={loading} aria-label="Actualizar clientes" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e2e9e2] bg-white text-[#64736a] transition hover:bg-[#f3f6f2] disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800" title="Actualizar"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6">
-        <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-200 dark:border-zinc-800 p-4 mb-4 flex items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Buscar por nombre o WhatsApp..." className="w-full pl-10 pr-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 text-sm text-gray-900 dark:text-white focus:outline-none focus:border-primary/50" />
+      <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
+        <section className="mb-7 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <article className="flex items-center gap-4 rounded-2xl border border-[#e2e9e2] bg-white p-4 shadow-[0_3px_14px_-10px_rgba(20,40,28,0.22)] dark:border-zinc-800 dark:bg-[#141e19]"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#edf4ee] text-[#315c3e] dark:bg-emerald-950/50 dark:text-emerald-300"><Users className="h-5 w-5" /></div><div><p className="text-xs font-medium text-[#7a887e] dark:text-zinc-400">Clientes identificados</p><p className="mt-0.5 text-2xl font-semibold tabular-nums">{customers.length}</p></div></article>
+          <article className="flex items-center gap-4 rounded-2xl border border-[#e2e9e2] bg-white p-4 shadow-[0_3px_14px_-10px_rgba(20,40,28,0.22)] dark:border-zinc-800 dark:bg-[#141e19]"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"><TrendingUp className="h-5 w-5" /></div><div><p className="text-xs font-medium text-[#7a887e] dark:text-zinc-400">Clientes recurrentes</p><p className="mt-0.5 text-2xl font-semibold tabular-nums">{repeatCustomers}</p></div></article>
+          <article className="flex items-center gap-4 rounded-2xl border border-[#e2e9e2] bg-white p-4 shadow-[0_3px_14px_-10px_rgba(20,40,28,0.22)] dark:border-zinc-800 dark:bg-[#141e19]"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#f1f2ef] text-[#66756a] dark:bg-zinc-800 dark:text-zinc-300"><DollarSign className="h-5 w-5" /></div><div><p className="text-xs font-medium text-[#7a887e] dark:text-zinc-400">Gasto acumulado</p><p className="mt-0.5 text-2xl font-semibold tabular-nums">{formatMoney(totalSpent)}</p></div></article>
+        </section>
+
+        <section className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div><h2 className="text-lg font-semibold tracking-tight">Directorio de clientes</h2><p className="mt-0.5 text-sm text-[#7a887e] dark:text-zinc-400">Ordenado por gasto acumulado · {filtered.length} resultados</p></div>
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a968d]" />
+            <input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Buscar nombre o WhatsApp..." className="w-full rounded-xl border border-[#dfe7df] bg-white py-3 pl-10 pr-4 text-sm text-[#18231e] shadow-sm outline-none transition placeholder:text-[#9aa59d] focus:border-emerald-600 focus:ring-4 focus:ring-emerald-700/10 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white" />
           </div>
-          <button onClick={loadOrders} disabled={loading} className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50" title="Recargar"><RefreshCw className={`w-4 h-4 text-gray-500 ${loading ? 'animate-spin' : ''}`} /></button>
-        </div>
+        </section>
 
                 {loading ? (
-          <div className="flex items-center justify-center py-12 text-gray-500">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-          </div>
+          <div className="rounded-2xl border border-[#e2e9e2] bg-white py-16 text-center dark:border-zinc-800 dark:bg-[#141e19]"><div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-emerald-700 border-t-transparent dark:border-emerald-300" /><p className="mt-4 text-sm text-[#7a887e] dark:text-zinc-400">Cargando clientes...</p></div>
         ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center bg-white dark:bg-zinc-900 rounded-2xl border border-dashed border-gray-300 dark:border-zinc-700">
-            <div className="w-20 h-20 rounded-full bg-gradient-to-br from-amber-100 to-orange-100 dark:from-zinc-800 dark:to-zinc-800 flex items-center justify-center mb-4">
-              <Users className="w-10 h-10 text-amber-500" />
-            </div>
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#cbd8cc] bg-white px-6 py-16 text-center dark:border-zinc-700 dark:bg-[#141e19]">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#edf4ee] text-[#53745a] dark:bg-zinc-800 dark:text-emerald-300"><Users className="h-7 w-7" /></div>
             <h3 className="text-lg font-bold text-gray-900 dark:text-white">Tus mejores clientes aparecerán aquí</h3>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-sm">
               Cuando tus clientes hagan pedidos por WhatsApp, los verás agrupados aquí con sus números y cuánto han gastado.
             </p>
-            <button onClick={() => router.push('/admin/orders')} className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold shadow-lg hover:scale-[1.02] transition-all">
+            <button onClick={() => router.push('/admin/orders')} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#1e3b29] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2a5038] dark:bg-emerald-300 dark:text-[#102016]">
               Ver pedidos entrantes
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-gray-200 dark:border-zinc-800">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto rounded-2xl border border-[#e2e9e2] bg-white shadow-[0_3px_14px_-10px_rgba(20,40,28,0.22)] dark:border-zinc-800 dark:bg-[#141e19]">
+            <table className="w-full min-w-[760px] text-sm">
               <thead>
-                <tr className="bg-gray-100 dark:bg-zinc-800/60 text-left">
-                  <th className="px-4 py-2.5 text-gray-500">#</th>
-                  <th className="px-4 py-2.5 text-gray-500">Cliente</th>
-                  <th className="px-4 py-2.5 text-gray-500">WhatsApp</th>
-                  <th className="px-4 py-2.5 text-gray-500 text-center">Total Pedidos</th>
-                  <th className="px-4 py-2.5 text-gray-500 text-right">Dinero Total Gastado</th>
+                <tr className="bg-[#f5f8f4] text-left dark:bg-zinc-900/70">
+                  <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#849087]">#</th>
+                  <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#849087]">Cliente</th>
+                  <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#849087]">WhatsApp</th>
+                  <th className="px-5 py-3.5 text-center text-[10px] font-bold uppercase tracking-[0.14em] text-[#849087]">Total Pedidos</th>
+                  <th className="px-5 py-3.5 text-right text-[10px] font-bold uppercase tracking-[0.14em] text-[#849087]">Dinero Total Gastado</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-zinc-800">
@@ -138,14 +142,14 @@ export default function CustomersPage() {
                     <tr
                       key={c.pc}
                       onClick={() => setSelectedPhone(c)}
-                      className={`cursor-pointer transition-colors ${isTop3 ? TIER_BG[idx] : 'hover:bg-gray-50 dark:hover:bg-zinc-800/40'}`}
+                      className={`cursor-pointer border-t border-[#edf1ec] transition-colors hover:bg-[#f7faf6] dark:border-zinc-800 dark:hover:bg-zinc-900/70 ${isTop3 ? TIER_BG[idx] : ''}`}
                     >
-                      <td className="px-4 py-2.5">
+                      <td className="px-5 py-3.5">
                         {isTop3 && (
                           <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-yellow-100 dark:bg-zinc-700 text-sm">{MEDALLAS[idx]}</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
                           <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-white shrink-0 ${isTop3 ? 'bg-gradient-to-r from-yellow-400 to-yellow-300 text-black' : 'bg-gray-300'}`}>
                             {c.name?.charAt(0)?.toUpperCase() || '—'}
@@ -153,7 +157,7 @@ export default function CustomersPage() {
                           <span className="font-medium text-gray-900 dark:text-white truncate">{c.name}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-5 py-3.5">
                         <button
                           onClick={(e) => { e.stopPropagation(); openWhatsApp(c.phone); }}
                           className="flex items-center gap-1.5 text-sm text-primary hover:underline font-mono"
@@ -161,10 +165,10 @@ export default function CustomersPage() {
                           <Phone className="w-3.5 h-3.5" /> {c.phone}
                         </button>
                       </td>
-                      <td className="px-4 py-2.5 text-center">
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary font-bold">{c.orders}</span>
+                      <td className="px-5 py-3.5 text-center">
+                        <span className="inline-flex min-w-8 items-center justify-center rounded-lg bg-[#edf4ee] px-2.5 py-1.5 text-xs font-bold text-[#315c3e] dark:bg-emerald-950/50 dark:text-emerald-300">{c.orders}</span>
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className="px-5 py-3.5 text-right">
                         <span className={`font-bold ${isTop3 ? 'text-yellow-600 dark:text-yellow-400' : 'text-gray-900 dark:text-gray-300'}`}>
                           {formatMoney(c.spent)}
                         </span>
@@ -191,22 +195,26 @@ export default function CustomersPage() {
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.96, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Historial de ${selectedPhone.name}`}
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-[1.75rem] border border-black/5 bg-white shadow-2xl dark:border-white/10 dark:bg-[#141e19]"
           >
-            <div className="px-5 py-4 border-b border-gray-200 dark:border-zinc-800 flex items-center justify-between">
+            <div className="flex items-center justify-between border-b border-[#e8eee7] px-6 py-5 dark:border-zinc-800">
               <div>
-                <h3 className="font-bold text-gray-900 dark:text-white">{selectedPhone.name}</h3>
-                <p className="text-sm text-gray-500">{selectedPhone.phone}</p>
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">Ficha de cliente</p>
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{selectedPhone.name}</h3>
+                <p className="mt-0.5 text-sm text-gray-500">{selectedPhone.phone}</p>
               </div>
               <button
                 onClick={() => setSelectedPhone(null)}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
+                className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-zinc-800"
               >
                 <X className="w-5 h-5 text-gray-500" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h4 className="font-bold text-gray-900 dark:text-white">Historial de pedidos</h4>
                 <span className="text-xs text-gray-500">{selectedPhone.orders} pedido(s)</span>
@@ -218,7 +226,7 @@ export default function CustomersPage() {
                   {customerOrders(selectedPhone.pc).map((o) => (
                     <div
                       key={o.id}
-                      className="p-3 rounded-xl bg-gray-50 dark:bg-zinc-800/60 border border-gray-200 dark:border-zinc-800"
+                      className="rounded-2xl border border-[#e8eee7] bg-[#f8faf7] p-4 dark:border-zinc-800 dark:bg-zinc-900/70"
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="font-mono text-xs text-gray-500">#{String(o.id).slice(0, 8)}</span>

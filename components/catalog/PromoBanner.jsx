@@ -14,13 +14,6 @@ export default function PromoBanner({ settings, storeId }) {
   const theme = settings?.theme || {};
   const [showPopup, setShowPopup] = useState(false);
 
-  // Mostrar banner superior (desde marketing o fallback al banner clásico)
-  const announcementText =
-    marketing.announcementText || settings?.banner?.announcementText || '';
-  const showAnnouncementBar =
-    (marketing.showAnnouncementBar ?? settings?.banner?.showAnnouncementBar) &&
-    announcementText;
-
   // Popup promocional: aparece una sola vez por sesión
   useEffect(() => {
     if (!marketing.showPopup) return;
@@ -40,16 +33,6 @@ export default function PromoBanner({ settings, storeId }) {
 
   return (
     <>
-      {/* Banner superior */}
-      {showAnnouncementBar && (
-        <div
-          className="text-center text-white text-sm py-2 px-4 font-medium relative z-20"
-          style={{ backgroundColor: theme.primaryColor || '#10B981' }}
-        >
-          <span className="inline-block">{announcementText}</span>
-        </div>
-      )}
-
       {/* Popup promocional */}
       <AnimatePresence>
         {showPopup && (

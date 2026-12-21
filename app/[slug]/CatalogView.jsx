@@ -9,7 +9,6 @@ import HeaderVariant from '@/components/catalog/HeaderVariant';
 import CategoryNav from '@/components/catalog/CategoryNav';
 import ProductGrid from '@/components/catalog/ProductGrid';
 import CartDrawer from '@/components/catalog/CartDrawer';
-import FloatingCartButton from '@/components/catalog/FloatingCartButton';
 import PromoBanner from '@/components/catalog/PromoBanner';
 import ProductModal from '@/components/catalog/ProductModal';
 import SocialFooter from '@/components/catalog/SocialFooter';
@@ -47,7 +46,7 @@ function CatalogContent({ store, categories, products, settings }) {
     { id: '3', name: 'Bebidas', icon: '🥤', is_active: true },
   ];
 
-  const demoProducts = products || [
+  const demoProducts = useMemo(() => products || [
     {
       id: '1',
       name: 'Producto Demo 1',
@@ -84,7 +83,7 @@ function CatalogContent({ store, categories, products, settings }) {
       badge: null,
       options: []
     },
-  ];
+  ], [products]);
 
   const demoSettings = settings || {
     theme: {
@@ -164,9 +163,7 @@ function CatalogContent({ store, categories, products, settings }) {
   }, [searchQuery, demoProducts]);
 
   return (
-    <ThemeProvider initialSettings={demoSettings}>
-      <CartProvider>
-        <div className="min-h-screen bg-background text-text">
+    <div className="min-h-screen bg-background text-text">
           {/* Announcement Bar + Popup Promocional */}
           <PromoBanner settings={demoSettings} storeId={demoStore.id} />
 
@@ -174,16 +171,14 @@ function CatalogContent({ store, categories, products, settings }) {
                     <HeaderVariant
             store={demoStore}
             settings={demoSettings}
+            style={demoSettings?.layout?.headerStyle}
             storeUrl={storeUrl}
             onCartClick={() => {}}
           />
 
-          {/* 🛒 Carrito flotante esquina superior derecha */}
-          <FloatingCartButton store={demoStore} settings={demoSettings} />
-
           {/* Search Bar - Fixed */}
-          <div className="sticky top-0 z-30 bg-background/80 backdrop-blur-md border-b border-secondary/10">
-            <div className="max-w-3xl mx-auto px-4 py-3">
+          <div className="sticky top-0 z-30 border-b border-secondary/10 bg-background/90 backdrop-blur-xl">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-text/30" />
                 <input
@@ -191,7 +186,7 @@ function CatalogContent({ store, categories, products, settings }) {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar productos..."
-                  className="w-full pl-10 pr-10 py-3 rounded-xl border border-secondary/10 bg-card text-sm text-text placeholder:text-text/30 focus:outline-none focus:border-primary/50 transition-colors"
+                  className="w-full pl-11 pr-11 py-3.5 rounded-2xl border border-secondary/15 bg-card text-sm text-text placeholder:text-text/40 shadow-sm focus:outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -216,7 +211,21 @@ function CatalogContent({ store, categories, products, settings }) {
           )}
 
                     {/* Contenido principal */}
-          <main className="max-w-3xl mx-auto px-4 py-6">
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+            <div className="mb-8 flex flex-col gap-3 border-b border-secondary/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-text/40">Nuestra selección</p>
+                <h2 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
+                  {searchQuery ? 'Resultados de búsqueda' : activeCategory ? (demoCategories.find((category) => category.id === activeCategory)?.name || 'Categoría') : 'Explora el catálogo'}
+                </h2>
+                <p className="mt-1.5 text-sm text-text/50">
+                  {searchQuery ? `Productos que coinciden con “${searchQuery}”.` : 'Encuentra algo que te guste y prepáralo para tu pedido.'}
+                </p>
+              </div>
+              <span className="w-fit rounded-full border border-secondary/15 bg-card px-3.5 py-2 text-xs font-medium text-text/60">
+                {searchResults?.length ?? filteredProducts.length} productos
+              </span>
+            </div>
             {/* Si estamos filtrando por categoría activa */}
             {activeCategory && (
               <motion.div
@@ -246,6 +255,7 @@ function CatalogContent({ store, categories, products, settings }) {
                         products={filteredProducts}
                         settings={demoSettings}
                         categories={demoCategories}
+                        currency={storeCurrency}
                         onProductClick={setSelectedProduct}
                       />
                     </>
@@ -275,6 +285,7 @@ function CatalogContent({ store, categories, products, settings }) {
                     products={searchResults}
                     settings={demoSettings}
                     categories={demoCategories}
+                    currency={storeCurrency}
                     onProductClick={setSelectedProduct}
                   />
                 ) : (
@@ -288,7 +299,7 @@ function CatalogContent({ store, categories, products, settings }) {
 
             {/* Vista agrupada por categorías */}
             {showGroupedLayout && !searchQuery && (
-              <div className="space-y-10">
+              <div className="space-y-14">
                 {groupedByCategory.map((group, groupIndex) => (
                   <motion.section
                     key={group.category.id}
@@ -320,6 +331,7 @@ function CatalogContent({ store, categories, products, settings }) {
                       products={group.products}
                       settings={demoSettings}
                       categories={demoCategories}
+                      currency={storeCurrency}
                       onProductClick={setSelectedProduct}
                     />
                   </motion.section>
@@ -333,14 +345,15 @@ function CatalogContent({ store, categories, products, settings }) {
                 products={filteredProducts}
                 settings={demoSettings}
                 categories={demoCategories}
+                currency={storeCurrency}
                 onProductClick={setSelectedProduct}
               />
             )}
 
             {/* Footer de la tienda */}
-            <footer className="mt-16 pb-8 text-center">
+            <footer className="mt-20 border-t border-secondary/10 pt-10 pb-8 text-center">
               <div
-                className="mx-auto w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg"
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg"
                 style={{ backgroundColor: demoSettings.theme.primaryColor }}
               >
                 <span className="text-xl font-bold">
@@ -352,7 +365,7 @@ function CatalogContent({ store, categories, products, settings }) {
               </p>
               <SocialFooter store={demoStore} settings={demoSettings} />
               <p className="text-xs text-text/40 mt-1">
-                Catálogo Digital © {new Date().getFullYear()} | Hecho con SAS
+                Catálogo digital · {new Date().getFullYear()}
               </p>
             </footer>
           </main>
@@ -420,9 +433,7 @@ function CatalogContent({ store, categories, products, settings }) {
             settings={demoSettings}
             currency={storeCurrency}
           />
-        </div>
-      </CartProvider>
-    </ThemeProvider>
+    </div>
   );
 }
 

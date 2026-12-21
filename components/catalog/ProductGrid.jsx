@@ -3,7 +3,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import ProductCardVariant from './ProductCardVariant';
 
-export default function ProductGrid({ products, settings, categories, onProductClick }) {
+export default function ProductGrid({ products, settings, categories, onProductClick, currency = 'USD' }) {
   const { layout } = settings;
   const { productGrid, productCardStyle, layoutType } = layout;
 
@@ -30,7 +30,11 @@ export default function ProductGrid({ products, settings, categories, onProductC
   const getGridClasses = () => {
     switch (layoutType) {
       case 'grid_modern':
-        return 'grid grid-cols-2 gap-3';
+        if (productGrid === 'grid-3-col') return 'grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
+        if (productGrid === 'cards-large') return 'grid grid-cols-1 gap-5 sm:grid-cols-2';
+        if (productGrid === 'list') return 'flex flex-col gap-3';
+        if (productGrid === 'horizontal-scroll') return 'flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory no-scrollbar';
+        return 'grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
       case 'list_compact':
         return 'flex flex-col gap-3';
       case 'menu_card':
@@ -40,15 +44,15 @@ export default function ProductGrid({ products, settings, categories, onProductC
           case 'list':
             return 'flex flex-col gap-3';
           case 'grid-2-col':
-            return 'grid grid-cols-2 gap-3';
+            return 'grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
           case 'grid-3-col':
-            return 'grid grid-cols-2 md:grid-cols-3 gap-3';
+            return 'grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
           case 'cards-large':
             return 'grid grid-cols-1 gap-4';
           case 'horizontal-scroll':
             return 'flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory no-scrollbar';
           default:
-            return 'grid grid-cols-2 gap-3';
+            return 'grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
         }
     }
   };
@@ -76,7 +80,8 @@ export default function ProductGrid({ products, settings, categories, onProductC
               product={product}
               categoryName={getCategoryName(product.category_id)}
               settings={settings}
-              cardStyle={productCardStyle}
+              currency={currency}
+              style={productCardStyle}
               onProductClick={onProductClick}
             />
           </motion.div>

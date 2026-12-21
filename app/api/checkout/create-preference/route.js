@@ -7,9 +7,13 @@ import {
   round2,
   isValidQuantity,
   expectedUnitPrice,
-  couponDiscountFor,
-  isCouponValidToday,
 } from '@/lib/checkout-core';
+import { isHomeDeliveryMethod } from '@/lib/delivery-method.mjs';
+import {
+  MAX_CHECKOUT_BODY_BYTES,
+  parseCheckoutRequest,
+  readBoundedCheckoutBody,
+} from '@/lib/checkout-request-validation.mjs';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -20,21 +24,6 @@ function json(obj, status = 200) {
     headers: { 'Content-Type': 'application/json' }, 
   });
 }
-
-// ---------------------------------------------------------------------
-// FASE 0 SEGURIDAD — Verificación de precios desde la base de datos.
-//
-// El cliente NUNCA define el monto a cobrar. El total se recalcula
-// íntegramente server-side usando products / coupons / profiles.settings,
-// y se contrasta con lo almacenado en la orden (orders.items JSONB y
-// orders.total_amount). Cualquier manipulación de precio/subtotal/
-// descuento/envío produce un rechazo explícito (400), nunca un cobro.
-//
-// PROMPT 7 — añadido:
-//   - validación estricta de cantidades (entero 1..99)
-//   - cupón inválido/agotado/vencido/ajeno → 400 (antes se ignoraba en silencio)
-//   - reglas monetarias centralizadas en lib/checkout-core.js
-// ---------------------------------------------------------------------
 
 /**
  * Recalcula el TOTAL AUTORITATIVO de una orden desde la BD.
@@ -78,40 +67,25 @@ async function recomputeAuthoritativeTotal(admin, order) {
     subtotal += unit * qty;
   }
   subtotal = round2(subtotal);
-  // 3) Cupón server-side
-  let discount = 0;
-  if (order.coupon_code) {
-    const { data: coupon } = await admin
-      .from('coupons')
-      .select('discount_type, discount_value, is_active')
-      .eq('store_id', order.store_id)
-      .eq('code', String(order.coupon_code).toUpperCase())
-      .maybeSingle();
-    if (!coupon || !coupon.is_active) {
-      discount = 0; // cupón inválido hoy → no aplica
-    } else {
-      discount = couponDiscountFor(coupon, subtotal);
-    }
+  // 3) Descuento confirmado al crear la orden.
+  // La BD ya validó cupón, expiración, cupo y compra mínima en el trigger.
+  // Releer el cupón vivo aquí introduciría diferencias si se edita después
+  // de que el cliente confirmó el pedido.
+  const discount = Number(order.discount_amount ?? 0);
+  if (!Number.isFinite(discount) || discount < 0 || discount > subtotal) {
+    return { ok: false, status: 400, error: 'El descuento guardado en el pedido no es válido.' };
   }
 
-  // 4) Envío validado contra las zonas configuradas por el dueño
-  let fee = 0;
-  const method = String(order.delivery_method || '').toLowerCase();
-  const isHome = method.includes('domicilio');
-  if (isHome) {
-    const { data: prof } = await admin
-      .from('profiles')
-      .select('settings')
-      .eq('id', order.store_id)
-      .maybeSingle();
-    const zones = prof?.settings?.theme?.deliveryZones || [];
-    const zone = Array.isArray(zones)
-      ? zones.find((z) => z?.label === order.delivery_zone)
-      : null;
-    if (!zone) {
-      return { ok: false, status: 400, error: 'Zona de entrega no válida.' };
-    }
-    fee = Number(zone.fee) || 0;
+  // 4) Envío: usar el snapshot validado por el trigger al crear la orden.
+  // No releer la configuración viva: el dueño podría cambiar la tarifa
+  // después de que el cliente confirmó el pedido.
+  const isHome = isHomeDeliveryMethod(order.delivery_method);
+  const fee = Number(order.delivery_fee ?? 0);
+  const hasDeliveryZone = Boolean(String(order.delivery_zone || '').trim());
+  if (!Number.isFinite(fee) || fee < 0 || fee > 1_000_000
+      || (isHome && !hasDeliveryZone)
+      || (!isHome && (fee !== 0 || hasDeliveryZone))) {
+    return { ok: false, status: 400, error: 'Los datos de entrega guardados en el pedido no son válidos.' };
   }
 
   return { ok: true, total: round2(Math.max(0, subtotal - discount + fee)) };
@@ -125,6 +99,13 @@ async function recomputeAuthoritativeTotal(admin, order) {
  *  2. Si no hay pasarela → 402 graceful (el cliente hace fallback a WhatsApp).
  *  3. La orden ya fue creada cliente-side (orderId) → enlazamos metadata.
  *  4. Devuelve la URL de checkout de Stripe (redirección en cliente).
+ *
+ * HARDENING PROMPT:
+ *   - No confiamos en successUrl/cancelUrl externos del cliente.
+ *   - Construimos URLs seguras de mismo origen.
+ *   - Incluimos tracking_token real de la orden para que /pedido/[id] funcione después del pago.
+ *   - Rechazamos órdenes ya pagadas/canceladas.
+ *   - Validamos que el storeId corresponde al pedido.
  */
 export async function POST(req) {
   try {
@@ -133,21 +114,32 @@ export async function POST(req) {
     const rl = RateLimiters.checkout.check(`ip:${clientIp(req)}`);
     if (!rl.ok) return rateLimitResponse(rl.retryAfter);
 
-    const body = await req.json().catch(() => ({}));
+    const rawBody = await readBoundedCheckoutBody(req);
+    if (rawBody === null) {
+      return json({
+        ok: false,
+        error: 'La solicitud de checkout supera el tamaño permitido.',
+        code: 'request_too_large',
+        maxBytes: MAX_CHECKOUT_BODY_BYTES,
+      }, 413);
+    }
+
+    const parsedBody = parseCheckoutRequest(rawBody);
+    if (!parsedBody.ok) {
+      return json({
+        ok: false,
+        error: 'Los datos enviados para iniciar el checkout no son válidos.',
+        code: parsedBody.error,
+      }, 400);
+    }
+
     const {
-      mode = 'payment', // 'payment' | 'subscription'
+      mode,
       storeId,
       orderId,
-      items,
-      total,
-      description,
-      currency = 'DOP',
-      priceId,
-      priceTier = 'pro',
-      successUrl,
-      cancelUrl,
-      customer = {},
-    } = body || {};
+      currency,
+      priceTier,
+    } = parsedBody.value;
 
     const provider = detectPaymentProvider();
     if (!provider) {
@@ -155,10 +147,6 @@ export async function POST(req) {
         { ok: false, error: 'No hay pasarela de pago configurada.', code: 'payment_not_configured' },
         402
       );
-    }
-
-    if (!storeId && !orderId) {
-      return json({ ok: false, error: 'Falta storeId u orderId.', code: 'missing_context' }, 400);
     }
 
     // Mercado Pago: driver no implementado (graceful).
@@ -181,114 +169,153 @@ export async function POST(req) {
     const baseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
       (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : process.env.NEXT_PUBLIC_SITE_URL) ||
-      '';
+      new URL(req.url).origin;
     const normCurrency = normalizeCurrency(currency);
-    const success = successUrl || (orderId ? `${baseUrl}/pedido/${orderId}?paid=1` : `${baseUrl}/`);
-    const cancel = cancelUrl || `${baseUrl}/`;
-                if (mode === 'subscription') {
-      // ─────────────────────────────────────────────────────────────────────
-      // PROMPT 12 (PRODUCCIÓN) — Billing SaaS end-to-end:
-      //
-      // ANTES: esta rama NO validaba sesión. Un anónimo podía iniciar un
-      // checkout de suscripción apuntando a `storeId` de cualquier tienda; el
-      // webhook luego activaba el plan de esa tienda usando metadata enviada
-      // desde el navegador (storeId + email), lo que permitía:
-      //   - activar/alterar el billing de una tienda ajena;
-      //   - confundir identidad entre tenants.
-      //
-      // AHORA: `mode === 'subscription'` EXIGE sesión autenticada y el tenant
-      // SIEMPRE se deriva de `auth.uid()` (nunca de `storeId` del body).
-      // El email del customer también viene de la sesión/perfil, no del JSON.
-      // ─────────────────────────────────────────────────────────────────────
+
+    // SaaS subscription checkout: tenant identity comes only from the authenticated session.
+    if (mode === 'subscription') {
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || !user) {
         return json({ ok: false, error: 'Debes iniciar sesión para suscribirte.', code: 'auth_required' }, 401);
       }
-      const forcedStoreId = user.id; // tenant canónico de la sesión
 
-      // SEGURIDAD: NUNCA confíes en un priceId arbitrario del cliente.
-      // El priceId autorizado debe provenir de SUBSCRIPTION_PLANS (server-side)
-      // y coincidir con el priceTier solicitado. Si el cliente envía un priceId
-      // inventado, se ignora y se resuelve el canonical server-side.
-      const canonical = SUBSCRIPTION_PLANS[priceTier]?.priceId;
-      if (!canonical) {
-        return json(
-          { ok: false, error: 'Plan de suscripción inválido.', code: 'invalid_price_tier' },
-          400
-        );
+      const canonicalPriceId = SUBSCRIPTION_PLANS[priceTier]?.priceId;
+      if (!canonicalPriceId) {
+        return json({ ok: false, error: 'Plan de suscripción inválido.', code: 'invalid_price_tier' }, 400);
       }
-      const pid = canonical;
 
       const admin = createServiceClient();
       if (!admin) {
-        return json(
-          { ok: false, error: 'SUPABASE_SERVICE_ROLE_KEY no configurada', code: 'service_role_missing' },
-          503
-        );
+        return json({ ok: false, error: 'SUPABASE_SERVICE_ROLE_KEY no configurada', code: 'service_role_missing' }, 503);
       }
 
-      // Identidad de pago server-side: perfil del tenant autenticado.
-      const { data: profile } = await admin
+      const { data: profile, error: profileError } = await admin
         .from('profiles')
-        .select('email, full_name, stripe_customer_id')
-        .eq('id', forcedStoreId)
+        .select('email, full_name, stripe_customer_id, stripe_subscription_checkout_session_id')
+        .eq('id', user.id)
         .maybeSingle();
+      if (profileError) {
+        console.error('[checkout] No se pudo leer el perfil de billing:', profileError.message);
+        return json({ ok: false, error: 'No se pudo validar el perfil de facturación.', code: 'profile_lookup_failed' }, 500);
+      }
       if (!profile) {
         return json({ ok: false, error: 'Perfil no encontrado.', code: 'profile_not_found' }, 404);
       }
-      const email = profile.email || user.email;
 
-      // Buscar o crear el customer de Stripe vinculado al perfil (idempotente).
-      let customerId = profile.stripe_customer_id;
+      const email = profile.email || user.email;
+      let customerId = profile.stripe_customer_id || null;
       if (!customerId && email) {
-        const existing = await stripe.customers.list({ email, limit: 1 });
-        customerId = existing.data?.[0]?.id;
-        if (!customerId) {
-          const created = await stripe.customers.create({
-            email,
-            name: profile?.full_name || user.user_metadata?.name || undefined,
-          });
-          customerId = created.id;
-          // Guardar el customer ID para reutilizarlo y para el portal de billing.
-          await admin
-            .from('profiles')
-            .update({ stripe_customer_id: customerId, updated_at: new Date().toISOString() })
-            .eq('id', forcedStoreId)
-            .catch(() => {});
+        // Nunca reutilizar customers por email: un correo compartido o un
+        // registro antiguo podría vincular el perfil a otro tenant de Stripe.
+        const created = await stripe.customers.create({
+          email,
+          name: profile.full_name || user.user_metadata?.name || undefined,
+          metadata: { storeId: user.id },
+        }, { idempotencyKey: `hyuk-customer-${user.id}` });
+        customerId = created.id;
+        const { error: updateError } = await admin
+          .from('profiles')
+          .update({ stripe_customer_id: customerId, updated_at: new Date().toISOString() })
+          .eq('id', user.id);
+        if (updateError) {
+          console.error('[checkout] No se pudo guardar stripe_customer_id:', updateError.message);
+          throw new Error('No se pudo vincular el customer de Stripe al perfil.');
         }
+      }
+
+      // Evitar múltiples suscripciones simultáneas para el mismo tenant.
+      // En estados recuperables (past_due/unpaid/incomplete), el usuario debe
+      // gestionar la suscripción existente desde el Customer Portal.
+      if (customerId) {
+        const existingSubscriptions = await stripe.subscriptions.list({
+          customer: customerId,
+          status: 'all',
+          limit: 100,
+        });
+        const blockingStatuses = new Set(['active', 'trialing', 'past_due', 'unpaid', 'incomplete']);
+        const hasExistingSubscription = (existingSubscriptions.data || []).some((subscription) =>
+          blockingStatuses.has(subscription.status)
+        );
+        if (hasExistingSubscription) {
+          return json({
+            ok: false,
+            error: 'Ya existe una suscripción asociada a esta cuenta. Adminístrala desde tu panel de facturación.',
+            code: 'subscription_already_exists',
+          }, 409);
+        }
+      }
+
+      // Persistir el último intento permite que los reintentos recuperen la
+      // misma sesión y que una compra posterior use una clave nueva. Una clave
+      // fija por usuario quedaría asociada a los parámetros del primer plan.
+      const previousSessionId = profile.stripe_subscription_checkout_session_id || null;
+      let idempotencyKey = `hyuk-subscription-${user.id}`;
+      if (previousSessionId) {
+        let previousSession;
+        try {
+          previousSession = await stripe.checkout.sessions.retrieve(previousSessionId);
+        } catch (retrieveError) {
+          console.error('[checkout] No se pudo recuperar la sesión de suscripción existente:', retrieveError?.message);
+          return json({ ok: false, error: 'No se pudo verificar el checkout anterior.', code: 'subscription_session_unavailable' }, 503);
+        }
+
+        if (previousSession.status === 'open' && previousSession.url) {
+          if (previousSession.metadata?.priceTier !== priceTier) {
+            return json({ ok: false, error: 'Ya hay un checkout abierto para otro plan. Termínalo o espera a que expire.', code: 'subscription_checkout_pending' }, 409);
+          }
+          return json({ ok: true, provider: 'stripe', url: previousSession.url, sessionId: previousSession.id, mode: 'subscription' });
+        }
+        if (!['expired', 'complete'].includes(previousSession.status)) {
+          return json({ ok: false, error: 'El checkout anterior todavía no puede reemplazarse.', code: 'subscription_session_not_reusable' }, 409);
+        }
+        idempotencyKey = `hyuk-subscription-${user.id}-after-${previousSessionId}`;
       }
 
       const session = await stripe.checkout.sessions.create({
         mode: 'subscription',
         payment_method_types: ['card'],
-        customer: customerId || undefined,
-        customer_email: customerId ? undefined : email,
-        line_items: [{ price: pid, quantity: 1 }],
-        metadata: {
-          storeId: forcedStoreId,     // SIEMPRE el tenant autenticado
-          priceTier: priceTier || '', // tier validado (canonical server-side)
-          email: email || '',
-        },
-        success_url: `${success}&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: cancel,
-        subscription_data: {
-          trial_period_days: user.user_metadata?.trialDays || 28,
-        },
+        ...(customerId ? { customer: customerId } : email ? { customer_email: email } : {}),
+        line_items: [{ price: canonicalPriceId, quantity: 1 }],
+        metadata: { storeId: user.id, priceTier, email: email || '' },
+        subscription_data: { trial_period_days: 28 },
+        success_url: `${baseUrl}/pricing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/pricing?checkout=cancelled`,
         allow_promotion_codes: true,
-      });
+      }, { idempotencyKey });
+
+      // CAS para que dos pestañas no puedan asociar intentos distintos.
+      let linkQuery = admin
+        .from('profiles')
+        .update({ stripe_subscription_checkout_session_id: session.id, updated_at: new Date().toISOString() })
+        .eq('id', user.id);
+      linkQuery = previousSessionId
+        ? linkQuery.eq('stripe_subscription_checkout_session_id', previousSessionId)
+        : linkQuery.is('stripe_subscription_checkout_session_id', null);
+      const { data: linkedProfiles, error: linkError } = await linkQuery.select('id');
+      if (linkError) {
+        console.error('[checkout] No se pudo guardar la sesión de suscripción:', linkError.message);
+        return json({ ok: false, error: 'No se pudo guardar el checkout. Reintenta.', code: 'subscription_session_link_failed' }, 503);
+      }
+      if (!linkedProfiles?.length) {
+        const { data: currentProfile, error: currentProfileError } = await admin
+          .from('profiles')
+          .select('stripe_subscription_checkout_session_id')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (currentProfileError || currentProfile?.stripe_subscription_checkout_session_id !== session.id) {
+          return json({ ok: false, error: 'Otro checkout de suscripción quedó asociado a esta cuenta.', code: 'subscription_session_link_conflict' }, 409);
+        }
+      }
 
       return json({ ok: true, provider: 'stripe', url: session.url, sessionId: session.id, mode: 'subscription' });
     }
 
-        // ---- Pago one-time (PRECIO AUTORITATIVO SERVER-SIDE) ----
-    // FASE 0 SEGURIDAD: el `total`/`items` enviados por el cliente se IGNORAN
-    // para el cobro. El monto se recalcula desde la BD (products + coupons +
-    // zonas de envío) y se valida contra orders.total_amount.
-    if (!orderId) {
-      return json({ ok: false, error: 'orderId es requerido para pagos.', code: 'missing_order' }, 400);
+    if (!storeId && !orderId) {
+      return json({ ok: false, error: 'Falta storeId u orderId.', code: 'missing_context' }, 400);
     }
 
+    // ---- Validate order and extract required data ----
     const adminClient = createServiceClient();
     if (!adminClient) {
       return json({ ok: false, error: 'SUPABASE_SERVICE_ROLE_KEY no configurada', code: 'service_role_missing' }, 503);
@@ -296,7 +323,7 @@ export async function POST(req) {
 
     const { data: orderRow, error: orderErr } = await adminClient
       .from('orders')
-      .select('id, store_id, items, total_amount, currency, coupon_code, delivery_method, delivery_zone, delivery_fee')
+      .select('id, store_id, items, total_amount, discount_amount, currency, delivery_method, delivery_zone, delivery_fee, status, payment_status, tracking_token, stripe_session_id')
       .eq('id', orderId)
       .maybeSingle();
     if (orderErr || !orderRow) {
@@ -309,6 +336,15 @@ export async function POST(req) {
       return json({ ok: false, error: 'La orden no pertenece a esa tienda.', code: 'store_mismatch' }, 403);
     }
 
+    // Rechazar órdenes ya pagadas o canceladas
+    if (orderRow.payment_status === 'paid') {
+      return json({ ok: false, error: 'Esta orden ya ha sido pagada.', code: 'order_already_paid' }, 400);
+    }
+    if (orderRow.status === 'cancelled') {
+      return json({ ok: false, error: 'Esta orden ha sido cancelada.', code: 'order_cancelled' }, 400);
+    }
+
+    // Recomputar total autoritativo desde la BD
     const verified = await recomputeAuthoritativeTotal(adminClient, orderRow);
     if (!verified.ok) {
       return json({ ok: false, error: verified.error, code: 'order_validation_failed' }, verified.status);
@@ -332,42 +368,79 @@ export async function POST(req) {
       return json({ ok: false, error: 'El total es 0 o inválido.', code: 'empty_cart' }, 400);
     }
 
-    const productName = description || (orderId ? `Pedido #${orderId}` : 'Pedido HYUK');
-    const price = await stripe.prices.create({
-      currency: normalizeCurrency(normCurrencyRow),
-      unit_amount: unitAmount,
-      product_data: { name: productName },
-    });
+    // Construir URLs seguras de mismo origen (NUNCA usar los valores enviados por el cliente)
+    // Incluir tracking_token para que /pedido/[id] funcione después del pago
+    const trackingToken = orderRow.tracking_token;
+    const successUrl = `${baseUrl}/pedido/${orderRow.id}?t=${trackingToken}&paid=1&storeId=${orderRow.store_id}`;
+    const cancelUrl = `${baseUrl}/`;
 
+    // Reutilizar una sesión existente mientras siga abierta. Si expiró,
+    // la siguiente sesión usa una clave derivada de la anterior para que
+    // peticiones concurrentes compartan exactamente la misma creación.
+    let previousSessionId = orderRow.stripe_session_id || null;
+    let idempotencyKey = `hyuk-order-${orderRow.id}`;
+    if (previousSessionId) {
+      let previousSession;
+      try {
+        previousSession = await stripe.checkout.sessions.retrieve(previousSessionId);
+      } catch (retrieveError) {
+        console.error('[checkout] No se pudo recuperar la sesión existente:', retrieveError?.message);
+        return json({ ok: false, error: 'No se pudo verificar la sesión de pago existente.', code: 'existing_session_unavailable' }, 503);
+      }
+      if (previousSession.status === 'open' && previousSession.url) {
+        return json({ ok: true, provider: 'stripe', url: previousSession.url, sessionId: previousSession.id, mode: 'payment' });
+      }
+      if (previousSession.status !== 'expired') {
+        return json({ ok: false, error: 'El pago de este pedido ya está en proceso. Espera la confirmación antes de intentarlo de nuevo.', code: 'checkout_session_not_reusable' }, 409);
+      }
+      idempotencyKey = `hyuk-order-${orderRow.id}-after-${previousSessionId}`;
+    }
+
+    // Parámetros totalmente derivados de la orden: mismo payload para todas
+    // las peticiones concurrentes que compartan la clave de idempotencia.
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       mode: 'payment',
-      line_items: [{ price: price.id, quantity: 1 }],
+      line_items: [{
+        price_data: {
+          currency: normalizeCurrency(normCurrencyRow),
+          unit_amount: unitAmount,
+          product_data: { name: `Pedido #${orderRow.id}` },
+        },
+        quantity: 1,
+      }],
       metadata: {
-        storeId: storeId || '',
-        orderId: orderId || '',
-        customerPhone: customer?.phone || '',
-        customerName: customer?.name || '',
-        customerEmail: customer?.email || '',
+        storeId: orderRow.store_id,
+        orderId: orderRow.id,
         currency: normalizeCurrency(normCurrencyRow),
       },
-      success_url: success,
-      cancel_url: cancel,
-      ...(customer?.email ? { customer_email: customer.email } : {}),
-    });
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+    }, { idempotencyKey });
 
-    // Enlazar la sesión a la orden (service role, no bloquea).
-    if (orderId && adminClient) {
-      try {
-        await adminClient
-          .from('orders')
-          .update({
-            stripe_session_id: session.id,
-            payment_provider: 'stripe',
-          })
-          .eq('id', orderId);
-      } catch (linkErr) {
-        console.warn('[checkout] No se pudo enlazar stripe_session_id:', linkErr?.message);
+    // Enlace condicional: no sobrescribe una sesión que otra petición haya
+    // asociado. Si otra petición ganó la carrera, ambas deben apuntar a la
+    // misma sesión Stripe gracias a la clave de idempotencia.
+    let linkQuery = adminClient
+      .from('orders')
+      .update({ stripe_session_id: session.id, payment_provider: 'stripe' })
+      .eq('id', orderRow.id);
+    linkQuery = previousSessionId
+      ? linkQuery.eq('stripe_session_id', previousSessionId)
+      : linkQuery.is('stripe_session_id', null);
+    const { data: linkedRows, error: linkError } = await linkQuery.select('stripe_session_id');
+    if (linkError) {
+      console.error('[checkout] No se pudo enlazar stripe_session_id:', linkError.message);
+      return json({ ok: false, error: 'No se pudo guardar la sesión de pago. Reintenta el checkout.', code: 'session_link_failed' }, 503);
+    }
+    if (!linkedRows?.length) {
+      const { data: currentOrder, error: currentOrderError } = await adminClient
+        .from('orders')
+        .select('stripe_session_id')
+        .eq('id', orderRow.id)
+        .maybeSingle();
+      if (currentOrderError || currentOrder?.stripe_session_id !== session.id) {
+        return json({ ok: false, error: 'Otra sesión de pago está asociada a este pedido.', code: 'session_link_conflict' }, 409);
       }
     }
 

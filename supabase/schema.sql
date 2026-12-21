@@ -178,6 +178,13 @@ GRANT SELECT (
   tagline, layout_type, created_at, updated_at
 ) ON public.profiles TO anon;
 
+-- Authenticated users can read their own profile and published store info
+GRANT SELECT (
+  id, slug, business_name, store_name, full_name, logo_url, settings,
+  store_currency, is_open, social_links, primary_color, secondary_color,
+  tagline, layout_type, created_at, updated_at
+) ON public.profiles TO authenticated;
+
 -- El usuario puede actualizar su propio perfil
 CREATE POLICY "Owner update profile" ON profiles
   FOR UPDATE USING (auth.uid() = id);
@@ -402,25 +409,31 @@ CREATE TRIGGER update_orders_updated_at
   BEFORE UPDATE ON orders
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- Políticas RLS para orders
-ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+-- Políticas RLS finales para orders: solo lectura del propietario.
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 
--- El dueño puede ver sus propios pedidos
-CREATE POLICY "Owner read orders" ON orders
+DROP POLICY IF EXISTS "Public read orders" ON public.orders;
+DROP POLICY IF EXISTS "Public insert orders" ON public.orders;
+DROP POLICY IF EXISTS "public_read_orders" ON public.orders;
+DROP POLICY IF EXISTS "public_insert_orders" ON public.orders;
+DROP POLICY IF EXISTS "owners_modify_orders" ON public.orders;
+DROP POLICY IF EXISTS "owners_insert_orders" ON public.orders;
+DROP POLICY IF EXISTS "owners_select_orders" ON public.orders;
+DROP POLICY IF EXISTS "owners_update_orders" ON public.orders;
+DROP POLICY IF EXISTS "Owner read orders" ON public.orders;
+DROP POLICY IF EXISTS "Owner update orders" ON public.orders;
+DROP POLICY IF EXISTS "Owner insert orders" ON public.orders;
+DROP POLICY IF EXISTS "Owner delete orders" ON public.orders;
+DROP POLICY IF EXISTS owner_read_orders ON public.orders;
+DROP POLICY IF EXISTS owner_insert_orders ON public.orders;
+DROP POLICY IF EXISTS owner_update_orders ON public.orders;
+DROP POLICY IF EXISTS owner_delete_orders ON public.orders;
+
+CREATE POLICY owner_read_orders ON public.orders
   FOR SELECT USING (auth.uid() = store_id);
 
--- El dueño puede actualizar el estado de sus pedidos
-CREATE POLICY "Owner update orders" ON orders
-  FOR UPDATE USING (auth.uid() = store_id);
-
--- Cualquier persona puede crear un pedido (público)
-CREATE POLICY "Public insert orders" ON orders
-  FOR INSERT WITH CHECK (true);
-
--- Cualquier persona puede leer pedidos (para conteos)
-CREATE POLICY "Public read orders" ON orders
-  FOR SELECT USING (true);
-
+-- El catálogo crea pedidos únicamente mediante create_order_with_items SECURITY DEFINER.
+-- El tracking público usa una ruta server-side con service_role y token; no necesita SELECT anon.
 -- =============================================
 -- 9. STORAGE PARA IMÁGENES (Supabase Storage)
 -- =============================================
@@ -443,21 +456,21 @@ CREATE POLICY "Public read store assets" ON storage.objects
 -- Usuarios autenticados pueden subir archivos a su propia carpeta
 CREATE POLICY "Owner upload store assets" ON storage.objects
   FOR INSERT WITH CHECK (
-    bucket_id = 'store-assets' 
+    bucket_id = 'store-assets'
     AND auth.uid()::text = (storage.foldername(name))[1]
   );
 
 -- Usuarios autenticados pueden actualizar sus propios archivos
 CREATE POLICY "Owner update store assets" ON storage.objects
   FOR UPDATE USING (
-    bucket_id = 'store-assets' 
+    bucket_id = 'store-assets'
     AND auth.uid()::text = (storage.foldername(name))[1]
   );
 
 -- Usuarios autenticados pueden eliminar sus propios archivos
 CREATE POLICY "Owner delete store assets" ON storage.objects
   FOR DELETE USING (
-    bucket_id = 'store-assets' 
+    bucket_id = 'store-assets'
     AND auth.uid()::text = (storage.foldername(name))[1]
   );
 
@@ -474,6 +487,14 @@ ALTER TABLE orders ADD CONSTRAINT orders_status_check
 -- Agregar columnas de descuento/cupón a orders
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS coupon_code TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount DECIMAL(10,2) DEFAULT 0;
+
+-- Campos de pasarela de pagos y estado
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'pending'
+  CHECK (payment_status IN ('pending','paid','failed','refunded'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_provider TEXT NOT NULL DEFAULT 'supabase';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_intent_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS stripe_session_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'DOP';
 
 CREATE TABLE IF NOT EXISTS coupons (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -629,8 +650,38 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION upsert_customer_from_order(uuid, text, text, text, numeric)
-  TO anon, authenticated;
+-- La función helper no es invocable desde clientes. El trigger la ejecuta
+-- dentro de la misma transacción que crea el pedido.
+REVOKE EXECUTE ON FUNCTION public.upsert_customer_from_order(uuid, text, text, text, numeric)
+  FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.sync_customer_from_order()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM public.upsert_customer_from_order(
+    NEW.store_id,
+    NEW.customer_name,
+    NEW.customer_phone,
+    NEW.delivery_address,
+    NEW.total_amount
+  );
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'sync_customer_from_order failed with SQLSTATE %', SQLSTATE;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.sync_customer_from_order()
+  FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS sync_customer_from_order ON public.orders;
+CREATE TRIGGER sync_customer_from_order
+  AFTER INSERT ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public.sync_customer_from_order();
 
 -- Trigger updated_at para customers
 CREATE TRIGGER update_customers_updated_at
@@ -685,9 +736,11 @@ INSERT INTO storage.buckets (id, name, public) VALUES ('products', 'products', t
   ON CONFLICT (id) DO NOTHING;
 
 -- Políticas de storage para banners/imágenes admin
-CREATE POLICY IF NOT EXISTS "Public storage read banners" ON storage.objects
+DROP POLICY IF EXISTS "Public storage read banners" ON storage.objects;
+CREATE POLICY "Public storage read banners" ON storage.objects
   FOR SELECT USING (bucket_id = 'banners');
-CREATE POLICY IF NOT EXISTS "Authenticated storage insert banners" ON storage.objects
+DROP POLICY IF EXISTS "Authenticated storage insert banners" ON storage.objects;
+CREATE POLICY "Authenticated storage insert banners" ON storage.objects
   FOR INSERT WITH CHECK (auth.uid() IS NOT NULL AND bucket_id = 'banners');
 
 -- ============================================================================
@@ -733,4 +786,188 @@ CREATE POLICY "public_read_product_skus_published" ON product_skus
     )
   );
 
+-- =============================================
+-- 8. TABLA DE ITEMS DE PEDIDO (order_items)
+-- =============================================
 
+CREATE TABLE IF NOT EXISTS order_items (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id         UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id       UUID,
+  product_name     TEXT NOT NULL,
+  quantity         INTEGER NOT NULL DEFAULT 1,
+  unit_price       DECIMAL(10,2) NOT NULL DEFAULT 0,
+  total_price      DECIMAL(10,2) NOT NULL DEFAULT 0,
+  options          JSONB DEFAULT '[]'::jsonb,
+  notes            TEXT,
+  product_name_snapshot  TEXT,
+  unit_price_snapshot  NUMERIC(12,2),
+  total_price_snapshot NUMERIC(10,2) NOT NULL DEFAULT 0,
+  options_snapshot JSONB DEFAULT '[]'::jsonb,
+  sku_snapshot     JSONB,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items(product_id);
+
+ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "owners_modify_order_items" ON public.order_items;
+DROP POLICY IF EXISTS "public_read_order_items" ON public.order_items;
+DROP POLICY IF EXISTS "service_insert_order_items" ON public.order_items;
+DROP POLICY IF EXISTS "service_update_order_items" ON public.order_items;
+DROP POLICY IF EXISTS "owners_select_order_items" ON public.order_items;
+DROP POLICY IF EXISTS "owner_read_order_items" ON public.order_items;
+DROP POLICY IF EXISTS owner_read_order_items_v2 ON public.order_items;
+DROP POLICY IF EXISTS owner_delete_order_items ON public.order_items;
+
+CREATE POLICY owner_read_order_items_v2 ON public.order_items
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1
+      FROM public.orders o
+      WHERE o.id = order_items.order_id
+        AND o.store_id = auth.uid()
+    )
+  );
+
+
+
+-- Privilegios finales consolidados para ambas tablas de pedidos.
+REVOKE ALL PRIVILEGES ON TABLE public.orders, public.order_items FROM PUBLIC, anon;
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.orders, public.order_items FROM authenticated;
+GRANT SELECT ON TABLE public.orders, public.order_items TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.orders, public.order_items TO service_role;
+
+-- ============================================================================
+-- MIGRACIÓN 20240101000019 — LÍMITE ATÓMICO DE PRODUCTOS FREE
+-- La fila de profiles actúa como mutex transaccional por tienda. Todas las
+-- inserciones de productos deben pasar por esta función.
+-- ============================================================================
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.create_product_with_plan_limit(
+  p_store_id UUID,
+  p_product JSONB
+)
+RETURNS SETOF public.products
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_plan_type TEXT;
+  v_plan TEXT;
+  v_trial_ends_at TIMESTAMPTZ;
+  v_effective_plan TEXT;
+  v_product public.products%ROWTYPE;
+  v_product_count BIGINT;
+BEGIN
+  IF p_store_id IS NULL OR p_product IS NULL OR jsonb_typeof(p_product) <> 'object' THEN
+    RAISE EXCEPTION 'INVALID_PRODUCT_INPUT' USING ERRCODE = '22023';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_object_keys(p_product) AS supplied(key)
+    WHERE supplied.key NOT IN (
+      'name', 'description', 'price', 'compare_at_price', 'category_id',
+      'is_available', 'is_featured', 'badge', 'image_url',
+      'flash_sale_end', 'flash_sale_price'
+    )
+  ) THEN
+    RAISE EXCEPTION 'INVALID_PRODUCT_FIELDS' USING ERRCODE = '22023';
+  END IF;
+
+  -- Serializa creaciones de una misma tienda hasta terminar la transacción.
+  SELECT profile.plan_type, profile.plan, profile.trial_ends_at
+    INTO v_plan_type, v_plan, v_trial_ends_at
+  FROM public.profiles AS profile
+  WHERE profile.id = p_store_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'STORE_NOT_FOUND' USING ERRCODE = '23503';
+  END IF;
+
+  v_effective_plan := COALESCE(
+    NULLIF(lower(btrim(v_plan_type)), ''),
+    NULLIF(lower(btrim(v_plan)), ''),
+    'free'
+  );
+
+  IF v_effective_plan = 'free'
+     AND (v_trial_ends_at IS NULL OR v_trial_ends_at <= now()) THEN
+    SELECT count(*) INTO v_product_count
+    FROM public.products
+    WHERE store_id = p_store_id;
+
+    IF v_product_count >= 6 THEN
+      RAISE EXCEPTION 'FREE_PRODUCT_LIMIT_REACHED' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+
+  v_product := jsonb_populate_record(NULL::public.products, p_product);
+
+  IF v_product.category_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.categories
+    WHERE id = v_product.category_id AND store_id = p_store_id
+  ) THEN
+    RAISE EXCEPTION 'CATEGORY_NOT_FOUND_FOR_STORE' USING ERRCODE = '23503';
+  END IF;
+
+  RETURN QUERY
+  INSERT INTO public.products (
+    store_id, category_id, name, description, price, compare_at_price,
+    image_url, is_available, is_featured, badge, flash_sale_end, flash_sale_price
+  )
+  VALUES (
+    p_store_id, v_product.category_id, v_product.name, v_product.description,
+    v_product.price, v_product.compare_at_price, v_product.image_url,
+    COALESCE(v_product.is_available, true), COALESCE(v_product.is_featured, false),
+    v_product.badge, v_product.flash_sale_end, v_product.flash_sale_price
+  )
+  RETURNING *;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.create_product_with_plan_limit(UUID, JSONB)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_product_with_plan_limit(UUID, JSONB)
+  TO service_role;
+
+-- Evita que clientes autenticados eludan el límite escribiendo directamente.
+DROP POLICY IF EXISTS "Owner insert products" ON public.products;
+REVOKE INSERT ON TABLE public.products FROM PUBLIC, anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.products TO service_role;
+
+COMMIT;
+
+
+-- ============================================================================
+-- MIGRACIÓN 20240101000020 — CERRAR RPC LEGACY DE INVENTARIO
+-- decrement_sku_stock() es SECURITY DEFINER y no valida ownership del SKU.
+-- No se usa desde la aplicación: el flujo vigente usa decrement_order_stock().
+-- Por tanto, solo service_role puede invocarla.
+-- ============================================================================
+BEGIN;
+
+REVOKE ALL ON FUNCTION public.decrement_sku_stock(uuid, integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.decrement_sku_stock(uuid, integer)
+  TO service_role;
+
+COMMIT;
+
+
+-- MIGRACION 21: las RPC internas de inventario solo se ejecutan desde funciones
+-- SECURITY DEFINER del servidor (set_order_status) o service_role.
+-- Los clientes deben usar set_order_status; no llamar estas RPC directamente.
+BEGIN;
+REVOKE ALL ON FUNCTION public.decrement_order_stock(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.restore_order_stock(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.decrement_order_stock(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.restore_order_stock(uuid) TO service_role;
+COMMIT;

@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { hasAiFeatureAccess, aiUpgradeError } from '@/lib/ai-guard';
 import { RateLimiters, rateLimitResponse } from '@/lib/rate-limit';
+import { MAX_AI_IMAGE_BODY_BYTES, readBoundedJsonBody } from '@/lib/ai-request-validation.mjs';
 
 // Validación de imagen (controla el coste de Gemini):
 // solo PNG/JPEG/WebP base64, tamaño máximo ~5 MB (≈6.8M chars base64).
@@ -52,8 +53,14 @@ export async function POST(request) {
       return aiUpgradeError();
     }
 
-    const body = await request.json();
-    const { imageBase64 } = body;
+    const parsedBody = await readBoundedJsonBody(request, MAX_AI_IMAGE_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return Response.json(
+        { error: parsedBody.status === 413 ? 'La solicitud es demasiado grande' : 'Solicitud JSON no válida' },
+        { status: parsedBody.status }
+      );
+    }
+    const { imageBase64 } = parsedBody.value;
 
     if (!imageBase64) {
       return Response.json({ error: 'No se proporcionó imagen' }, { status: 400 });

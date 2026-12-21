@@ -1,55 +1,77 @@
 'use client';
-import { useState, useEffect } from 'react';
+
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Globe, Search, Check, X, Info, Link2, Loader2 } from 'lucide-react';
+import { Globe, Search, Check, X, Info, Link2, Loader2, ArrowUpRight, ShieldCheck } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
-const EXAMPLE_DOMAINS = ['com', 'net', 'org', 'store', 'shop', 'mx', 'cl', 'pe', 'co'];
+const DOMAIN_SUFFIXES = ['com', 'com.do', 'do', 'net', 'store', 'shop'];
 
-const checkDomainAvailability = (domain) => {
-  const takenSuffixes = ['com'];
-  const suffix = domain.split('.').pop();
-  return !takenSuffixes.includes(suffix) || domain.includes('hyuk');
-};
+function normalizeDomain(value) {
+  return value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].replace(/\.$/, '');
+}
+
+function isValidDomain(domain) {
+  if (domain.length > 253) return false;
+  return /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
+}
+
+function getDomainSuggestions(domain) {
+  const base = domain.replace(/\.[^.]+$/, '');
+  return DOMAIN_SUFFIXES.map((suffix) => `${base}.${suffix}`).filter((suggestion) => suggestion !== domain);
+}
 
 export default function DomainPage() {
   const [domainInput, setDomainInput] = useState('');
-  const [isChecking, setIsChecking] = useState(false);
   const [availability, setAvailability] = useState(null);
   const [selectedDomain, setSelectedDomain] = useState(null);
+  const [currentDomain, setCurrentDomain] = useState(null);
   const [supabase, setSupabase] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
 
   useEffect(() => {
-    import('@/lib/supabase/client').then(({ createClient }) => {
-      setSupabase(createClient());
+    import('@/lib/supabase/client').then(({ createClient }) => setSupabase(createClient())).catch(() => {
+      setLoadError('No se pudo inicializar la conexión. Recarga la página.');
+      setLoading(false);
     });
   }, []);
 
-  const handleCheckDomain = async () => {
-    if (!domainInput.trim()) return;
-    setIsChecking(true);
-    setAvailability(null);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    const isAvailable = checkDomainAvailability(domainInput.trim());
-    setAvailability({
-      domain: domainInput.trim(),
-      available: isAvailable,
-      suggestions: isAvailable ? null : generateSuggestions(domainInput.trim())
-    });
-        setIsChecking(false);
-  };
+  const loadDomain = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Debes iniciar sesión para administrar el dominio.');
+      const { data, error } = await supabase.from('profiles').select('settings').eq('id', user.id).maybeSingle();
+      if (error) throw error;
+      const savedDomain = data?.settings?.domain;
+      if (typeof savedDomain === 'string' && savedDomain) setCurrentDomain(savedDomain);
+    } catch (error) {
+      console.error('Error loading custom domain:', error);
+      setLoadError(error.message || 'No se pudo cargar el dominio guardado.');
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase]);
 
-  const generateSuggestions = (domain) => {
-    const base = domain.replace(/\.[^/.]+$/, '');
-    const suggestions = [];
-    EXAMPLE_DOMAINS.forEach(ext => {
-      suggestions.push(`${base}.${ext}`);
-    });
-    return suggestions;
+  useEffect(() => {
+    loadDomain();
+  }, [loadDomain]);
+
+  const handleCheckDomain = () => {
+    const domain = normalizeDomain(domainInput);
+    setDomainInput(domain);
+    setSaveSuccess(false);
+    setSaveError(null);
+    if (!isValidDomain(domain)) {
+      setAvailability({ domain, valid: false, suggestions: [] });
+      return;
+    }
+    setAvailability({ domain, valid: true, suggestions: getDomainSuggestions(domain) });
   };
 
   const handleSelectDomain = (domain) => {
@@ -65,158 +87,46 @@ export default function DomainPage() {
     setSaveSuccess(false);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Debes iniciar sesión');
+      if (!user) throw new Error('Debes iniciar sesión.');
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('settings')
+        .eq('id', user.id)
+        .single();
+      if (profileError) throw profileError;
       const { error } = await supabase
         .from('profiles')
-        .update({
-          settings: { domain: selectedDomain }
-        })
+        .update({ settings: { ...(profile?.settings || {}), domain: selectedDomain } })
         .eq('id', user.id);
       if (error) throw error;
+      setCurrentDomain(selectedDomain);
       setSaveSuccess(true);
     } catch (error) {
-      setSaveError(error.message || 'Error al guardar el dominio');
       console.error('Error saving domain:', error);
+      setSaveError(error.message || 'No se pudo guardar el dominio.');
     } finally {
-            setSaving(false);
+      setSaving(false);
     }
   };
 
+  if (loading) return <div className="min-h-screen bg-background px-5 py-10"><div className="mx-auto max-w-4xl animate-pulse space-y-5"><div className="h-9 w-64 rounded-lg bg-secondary/10" /><div className="h-48 rounded-2xl bg-secondary/10" /><div className="h-32 rounded-2xl bg-secondary/10" /></div></div>;
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-950 p-6">
-      <div className="max-w-4xl mx-auto">
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
-          <h1 className="text-3xl font-bold text-text mb-2 flex items-center gap-3">
-            <Globe className="w-8 h-8 text-primary" />
-            Dominio Personalizado
-          </h1>
-          <p className="text-text/60">Vincula tu propio dominio .com o similares para personalizar tu tienda.</p>
-        </motion.div>
+    <div className="min-h-screen bg-background text-text">
+      <div className="mx-auto max-w-4xl px-4 py-7 sm:px-6 lg:px-8">
+        <header className="mb-8 border-b border-secondary/10 pb-6"><div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-primary"><Globe className="h-3.5 w-3.5" /> Presencia de marca</div><h1 className="text-3xl font-semibold tracking-tight">Dominio personalizado</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-text/55">Guarda el dominio que quieres utilizar para tu tienda y prepara su conexión.</p></header>
 
-        {/* Sección de búsqueda */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-card rounded-theme-xl shadow-lg border border-secondary/10 p-6 mb-6">
-          <h2 className="text-xl font-semibold text-text mb-4 flex items-center gap-2">
-            <Search className="w-5 h-5 text-primary" />
-            Verificar Disponibilidad de Dominio
-          </h2>
-          <div className="flex gap-2 mb-4">
-            <input
-              type="text"
-              value={domainInput}
-              onChange={(e) => setDomainInput(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleCheckDomain()}
-              placeholder="tutienda.com"
-              className="flex-1 px-4 py-3 rounded-theme-lg border border-secondary/10 bg-background text-sm text-text placeholder:text-text/30 focus:outline-none focus:border-primary/50 transition-colors"
-            />
-            <motion.button
-              whileTap={{ scale: 0.98 }}
-              onClick={handleCheckDomain}
-              disabled={isChecking || !domainInput.trim()}
-              className="px-6 py-3 rounded-theme-lg bg-primary text-white font-semibold hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-60"
-            >
-              {isChecking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-              Verificar
-            </motion.button>
-          </div>
-                    <p className="text-sm text-text/50">Ingresa el dominio que deseas verificar (ej. mi-tienda.com)</p>
-        </motion.div>
+        {loadError && <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</div>}
 
-        {/* Resultados de verificación */}
-        {availability && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-card rounded-theme-xl shadow-lg border border-secondary/10 p-6 mb-6">
-            <h3 className="text-lg font-semibold text-text mb-4">Resultados de Búsqueda</h3>
-            <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} className="p-4 rounded-theme-lg border mb-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  {availability.available ? (
-                    <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-950/30 flex items-center justify-center">
-                      <Check className="w-5 h-5 text-green-500" />
-                    </div>
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-950/30 flex items-center justify-center">
-                      <X className="w-5 h-5 text-red-500" />
-                    </div>
-                  )}
-                  <div>
-                    <span className="font-medium text-text">{availability.domain}</span>
-                    <p className={`text-sm ${availability.available ? 'text-green-600' : 'text-red-600'}`}>
-                      {availability.available ? '✓ Disponible' : '✗ No disponible'}
-                    </p>
-                  </div>
-                </div>
-                {availability.available && (
-                  <motion.button whileTap={{ scale: 0.98 }} onClick={() => handleSelectDomain(availability.domain)} className="px-4 py-2 rounded-theme-lg bg-primary text-white font-medium hover:shadow-lg transition-all">
-                    Seleccionar
-                  </motion.button>
-                )}
-              </div>
-            </motion.div>
+        <section className="mb-5 rounded-2xl border border-secondary/10 bg-card p-5 sm:p-6"><div className="mb-5 flex items-center gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Globe className="h-5 w-5" /></div><div><h2 className="text-lg font-semibold">Dominio preferido</h2><p className="text-sm text-text/50">Escribe un dominio para validar su formato.</p></div></div><form onSubmit={(event) => { event.preventDefault(); handleCheckDomain(); }} className="flex flex-col gap-2 sm:flex-row"><input type="text" value={domainInput} onChange={(e) => setDomainInput(e.target.value)} placeholder="mitienda.com.do" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="min-w-0 flex-1 rounded-xl border border-secondary/15 bg-background px-4 py-3 text-sm outline-none transition focus:border-primary" /><button type="submit" disabled={!domainInput.trim()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition hover:brightness-95 disabled:opacity-50"><Search className="h-4 w-4" /> Validar formato</button></form><p className="mt-3 text-xs leading-5 text-text/45">Acepta dominios como tienda.com, tienda.com.do o tienda.do. Esta comprobación no consulta registradores ni confirma disponibilidad.</p></section>
 
-            {availability.suggestions && (
-              <div>
-                <p className="text-sm text-text/60 mb-3">Alternativas sugeridas:</p>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                  {availability.suggestions.map((suggestion, index) => (
-                    <motion.button key={index} whileHover={{ scale: 1.02 }} onClick={() => { setDomainInput(suggestion); setAvailability(null); }} className="p-3 rounded-theme-lg border border-secondary/10 hover:border-primary/30 hover:bg-primary/5 transition-all text-left">
-                      <span className="text-sm font-medium text-text">{suggestion}</span>
-                      <p className="text-xs text-green-600">Disponible</p>
-                    </motion.button>
-                  ))}
-                </div>
-              </div>
-            )}
-                    </motion.div>
-        )}
+        {availability && <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mb-5 rounded-2xl border border-secondary/10 bg-card p-5 sm:p-6"><div className="flex items-start gap-3">{availability.valid ? <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Check className="h-5 w-5" /></div> : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600"><X className="h-5 w-5" /></div>}<div className="min-w-0 flex-1"><h3 className="font-semibold">{availability.valid ? 'Formato válido' : 'Formato no válido'}</h3><p className="mt-1 break-all text-sm text-text/60">{availability.domain || 'Introduce un nombre de dominio completo.'}</p><p className="mt-2 text-xs leading-5 text-text/45">{availability.valid ? 'El nombre tiene una estructura válida. Aún debes comprobarlo con un registrador para saber si puedes comprarlo.' : 'Usa un nombre con extensión, sin espacios ni caracteres especiales.'}</p>{availability.valid && <button type="button" onClick={() => handleSelectDomain(availability.domain)} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white">Seleccionar este dominio <ArrowUpRight className="h-4 w-4" /></button>}</div></div>{availability.valid && <div className="mt-5 border-t border-secondary/10 pt-4"><p className="mb-3 text-xs font-semibold uppercase tracking-wider text-text/45">Otras variantes de nombre</p><div className="flex flex-wrap gap-2">{availability.suggestions.map((suggestion) => <button type="button" key={suggestion} onClick={() => { setDomainInput(suggestion); setAvailability(null); }} className="rounded-lg border border-secondary/15 px-3 py-2 text-xs font-medium text-text/65 transition hover:border-primary/30 hover:bg-primary/5">{suggestion}</button>)}</div><p className="mt-2 text-xs text-text/40">Las variantes tampoco están verificadas.</p></div>}</motion.section>}
 
-        {/* Dominio seleccionado */}
-        {selectedDomain && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-card rounded-theme-xl shadow-lg border border-secondary/10 p-6 mb-6">
-            <h3 className="text-lg font-semibold text-text mb-4">Dominio Seleccionado</h3>
-            <div className="flex items-center justify-between p-4 rounded-theme-lg bg-primary/5 border border-primary/20">
-              <div className="flex items-center gap-3">
-                <Globe className="w-6 h-6 text-primary" />
-                <span className="font-semibold text-text text-lg">{selectedDomain}</span>
-              </div>
-              <button onClick={() => setSelectedDomain(null)} className="p-1 rounded-lg hover:bg-secondary/10 transition-colors">
-                <X className="w-4 h-4 text-text/50" />
-              </button>
-            </div>
+        {selectedDomain && <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mb-5 rounded-2xl border border-primary/20 bg-card p-5 sm:p-6"><div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Selección actual</p><h3 className="mt-1 break-all text-xl font-semibold">{selectedDomain}</h3><p className="mt-1 text-xs text-text/50">Se guardará como preferencia de dominio, no se registrará ni conectará automáticamente.</p></div><button type="button" onClick={() => setSelectedDomain(null)} className="self-start rounded-lg p-2 text-text/45 hover:bg-secondary/10" aria-label="Quitar selección"><X className="h-4 w-4" /></button></div>{saveError && <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{saveError}</div>}{saveSuccess && <div className="mt-4 flex items-center gap-2 rounded-xl border border-primary/15 bg-primary/5 px-4 py-3 text-sm text-primary"><Check className="h-4 w-4" /> Preferencia de dominio guardada.</div>}<button type="button" onClick={handleSaveDomain} disabled={saving} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition hover:brightness-95 disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}{saving ? 'Guardando...' : 'Guardar preferencia'}</button></motion.section>}
 
-            {saveError && (
-              <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-theme-lg flex items-center gap-2">
-                <Info className="w-4 h-4 text-red-500" />
-                <p className="text-sm text-red-700">{saveError}</p>
-              </div>
-            )}
+        {currentDomain && <section className="mb-5 rounded-2xl border border-secondary/10 bg-card p-5"><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 text-primary" /><div><p className="text-xs font-semibold uppercase tracking-wider text-text/45">Preferencia guardada</p><p className="mt-1 break-all font-semibold">{currentDomain}</p><p className="mt-1 text-xs text-text/50">Este valor está guardado en la configuración. No confirma registro ni conexión DNS.</p></div></div></section>}
 
-            {saveSuccess && (
-              <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded-theme-lg flex items-center gap-2">
-                <Check className="w-4 h-4 text-green-500" />
-                <p className="text-sm text-green-700">Dominio guardado correctamente</p>
-              </div>
-            )}
-
-            <motion.button whileTap={{ scale: 0.98 }} onClick={handleSaveDomain} disabled={saving} className="w-full mt-4 py-3 rounded-theme-lg bg-gradient-to-r from-primary to-accent text-white font-semibold shadow-lg hover:shadow-xl flex items-center justify-center gap-2 disabled:opacity-60">
-              {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Link2 className="w-5 h-5" />}
-              {saving ? 'Guardando...' : 'Guardar Dominio Personalizado'}
-            </motion.button>
-          </motion.div>
-        )}
-
-        {/* Información */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-theme-xl p-6">
-          <h3 className="font-bold text-blue-900 dark:text-blue-200 mb-3 flex items-center gap-2">
-            <Info className="w-5 h-5" />
-            Información sobre Dominios Personalizados
-          </h3>
-          <ul className="text-sm text-blue-800 dark:text-blue-300 space-y-2">
-            <li>• Con un dominio personalizado, tus clientes accederán a tu tienda usando tu propio .com</li>
-            <li>• Ejemplo: en lugar de mitienda.hyuk.app, usarás www.mitienda.com</li>
-            <li>• La verificación de disponibilidad es una simulación en este momento</li>
-            <li>• Para conectar tu dominio, necesitarás configururar los registros DNS de tu proveedor</li>
-            <li>• Los dominios .com tienen prioridad en disponibilidad en producción</li>
-          </ul>
-        </motion.div>
+        <aside className="rounded-2xl border border-secondary/10 bg-secondary/[0.035] p-5 sm:p-6"><div className="mb-3 flex items-center gap-2"><Info className="h-5 w-5 text-primary" /><h3 className="font-semibold">Qué falta para conectar el dominio</h3></div><ol className="space-y-2 pl-5 text-sm leading-6 text-text/60"><li className="list-decimal">Comprar el dominio con un registrador.</li><li className="list-decimal">Añadir el dominio al proyecto de hosting de HYUK.</li><li className="list-decimal">Configurar los registros DNS que indique el proveedor.</li><li className="list-decimal">Esperar la propagación y verificar el certificado HTTPS.</li></ol></aside>
       </div>
     </div>
   );

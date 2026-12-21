@@ -4,13 +4,15 @@ import { motion } from 'framer-motion';
 import { Star, Flame, Tag, ShoppingBag } from 'lucide-react';
 import Image from 'next/image';
 import { useState, useEffect } from 'react';
+import { formatPrice } from '@/lib/whatsapp/checkout';
 
 export default function ProductCardVariant({ 
   product, 
   style = 'modern-shadow', 
   onAddToCart,
   onProductClick,
-  settings 
+  settings,
+  currency = 'USD'
 }) {
   const { theme } = settings;
   const layoutType = settings.layout?.layoutType || 'grid_modern';
@@ -25,7 +27,7 @@ export default function ProductCardVariant({
       return 'bg-white dark:bg-zinc-800 rounded-2xl shadow-lg shadow-black/5 flex flex-row items-stretch overflow-hidden';
     }
     if (isListCompact) {
-      return 'bg-white dark:bg-zinc-800 rounded-xl shadow-sm flex-row items-center gap-3';
+      return 'bg-white dark:bg-zinc-800 rounded-xl shadow-sm flex flex-row items-center gap-3';
     }
     switch (style) {
       case 'minimalist':
@@ -33,7 +35,7 @@ export default function ProductCardVariant({
       case 'modern-shadow':
         return 'bg-white dark:bg-zinc-800 rounded-2xl shadow-lg shadow-black/5';
       case 'compact-row':
-        return 'bg-white dark:bg-zinc-800 rounded-xl shadow-sm flex-row items-center gap-3';
+        return 'bg-white dark:bg-zinc-800 rounded-xl shadow-sm flex flex-row items-center gap-3';
       case 'glassmorphic':
         return 'backdrop-blur-md bg-white/10 border border-white/20 rounded-2xl';
       default:
@@ -47,21 +49,21 @@ export default function ProductCardVariant({
       case 'más vendido':
         return {
           icon: Flame,
-          gradient: 'from-orange-500 to-red-500',
-          text: 'POPULAR'
+          tone: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-900',
+          text: 'Popular'
         };
       case 'nuevo':
         return {
           icon: Star,
-          gradient: 'from-blue-500 to-cyan-500',
-          text: 'NUEVO'
+          tone: 'bg-sky-50 text-sky-800 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-900',
+          text: 'Nuevo'
         };
       case 'descuento':
       case 'oferta':
         return {
           icon: Tag,
-          gradient: 'from-green-500 to-emerald-500',
-          text: '-20%'
+          tone: 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900',
+          text: 'Oferta'
         };
       default:
         return null;
@@ -70,10 +72,7 @@ export default function ProductCardVariant({
 
   const badgeConfig = getBadgeConfig(product.badge);
 
-  // Calculate discount price (for demo, assume 20% discount if badge is "descuento")
-  const hasDiscount = product.badge?.toLowerCase() === 'descuento' || product.badge?.toLowerCase() === 'oferta';
-  const originalPrice = hasDiscount ? parseFloat(product.price) * 1.2 : null;
-  const finalPrice = parseFloat(product.price);
+  const finalPrice = Number(product.price) || 0;
 
   // Oferta relámpago con cuenta regresiva en tiempo real
   const [flashRemaining, setFlashRemaining] = useState(null);
@@ -111,10 +110,10 @@ export default function ProductCardVariant({
       animate={{ opacity: 1, y: 0 }}
       whileHover={{ y: -4 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
-      className={`group relative transition-all duration-300 overflow-hidden ${getCardClasses()}`}
+      className={`group relative overflow-hidden border border-black/[0.045] transition-all duration-300 hover:border-black/10 hover:shadow-xl dark:border-white/[0.07] dark:hover:border-white/15 ${getCardClasses()}`}
     >
       {/* Image Container */}
-      <div className={`relative overflow-hidden bg-gray-50 dark:bg-zinc-700 ${isListCompact ? 'w-20 h-20 rounded-xl shrink-0' : isMenuCard ? 'w-28 sm:w-32 shrink-0 self-stretch' : 'aspect-square'}`}>
+      <div className={`relative overflow-hidden bg-gray-100 dark:bg-zinc-700 ${isListCompact ? 'h-24 w-24 shrink-0 rounded-xl' : isMenuCard ? 'w-28 shrink-0 self-stretch sm:w-36' : 'aspect-[4/3]'}`}>
         {product.image_url ? (
           <Image
             src={product.image_url}
@@ -124,8 +123,8 @@ export default function ProductCardVariant({
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-4xl">
-            🍽️
+          <div className="flex h-full w-full items-center justify-center text-4xl text-gray-300 dark:text-zinc-500">
+            <ShoppingBag className="h-8 w-8 stroke-[1.25]" />
           </div>
         )}
 
@@ -155,22 +154,22 @@ export default function ProductCardVariant({
           <div className="min-w-0">
             {/* Badge + Name */}
             <div className="flex items-center gap-2 mb-1">
-              {badgeConfig && (
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gradient-to-r ${badgeConfig.gradient} text-white text-[10px] font-bold uppercase tracking-wide shadow`}>
-                  <badgeConfig.icon className="w-3 h-3" />
-                  {badgeConfig.text}
-                </span>
-              )}
-              <h3 className="font-semibold text-sm leading-tight text-gray-900 dark:text-white line-clamp-2">
+              <h3 className="min-w-0 font-semibold text-[14px] leading-snug text-gray-900 dark:text-white line-clamp-2">
                 {product.name}
               </h3>
             </div>
 
             {/* Description - mostramos solo en menu_card y grid_modern */}
-            {(isMenuCard) && product.description && (
-              <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-3 leading-relaxed mt-1">
+            {product.description && !isListCompact && (
+              <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
                 {product.description}
               </p>
+            )}
+            {badgeConfig && (
+              <span className={`mt-2 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold ring-1 ring-inset ${badgeConfig.tone}`}>
+                <badgeConfig.icon className="h-3 w-3" />
+                {badgeConfig.text}
+              </span>
             )}
           </div>
 
@@ -181,24 +180,19 @@ export default function ProductCardVariant({
                 ${finalPrice.toFixed(2)}
               </span>
             )}
-            {!isFlashActive && originalPrice && (
-              <span className="text-xs text-zinc-400 line-through">
-                ${originalPrice.toFixed(2)}
-              </span>
-            )}
-            <span 
-              className={`font-bold ${isListCompact ? 'text-sm' : 'text-base'}`}
-              style={{ color: isFlashActive ? '#dc2626' : theme.primaryColor }}
+            <span
+              className={`font-bold tracking-tight ${isListCompact ? 'text-sm' : 'text-base'}`}
+              style={{ color: isFlashActive ? '#b91c1c' : theme.primaryColor }}
             >
-              ${displayPrice.toFixed(2)}
+              {formatPrice(displayPrice, currency)}
             </span>
           </div>
 
           {/* Cuenta regresiva de oferta relámpago */}
           {flashRemaining && (
-            <span className="inline-flex items-center gap-1.5 mt-1.5 px-2 py-1 rounded-md bg-red-600 text-white text-[11px] font-bold w-fit shadow">
-              <Flame className="w-3.5 h-3.5" />
-              🔥 {flashRemaining} restantes
+            <span className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-900">
+              <Flame className="h-3 w-3" />
+              {flashRemaining} restantes
             </span>
           )}
         </div>
@@ -230,14 +224,13 @@ export default function ProductCardVariant({
             className="
               flex items-center justify-center gap-2
               text-white text-sm font-semibold
-              shadow-md hover:shadow-lg
-              transition-all duration-200
-              rounded-xl
+              rounded-xl border border-transparent
+              shadow-sm transition-all duration-200 hover:brightness-95 hover:shadow-md
             "
             style={{ 
               backgroundColor: theme.primaryColor,
-              boxShadow: `0 2px 8px ${theme.primaryColor}40`,
-              padding: isListCompact ? '0.375rem 0.75rem' : '0.625rem 1rem',
+              boxShadow: `0 3px 10px ${theme.primaryColor}22`,
+              padding: isListCompact ? '0.5rem 0.85rem' : '0.7rem 1rem',
               width: isListCompact ? 'auto' : '100%',
               marginTop: isListCompact ? '0.5rem' : '0.75rem',
               fontSize: isListCompact ? '0.75rem' : '0.875rem'

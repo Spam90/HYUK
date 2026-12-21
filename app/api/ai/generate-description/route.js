@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { hasAiFeatureAccess, aiUpgradeError } from '@/lib/ai-guard';
 import { RateLimiters, rateLimitResponse } from '@/lib/rate-limit';
+import { MAX_AI_TEXT_BODY_BYTES, readBoundedJsonBody } from '@/lib/ai-request-validation.mjs';
 
 export async function POST(request) {
   try {
@@ -17,8 +18,14 @@ export async function POST(request) {
       return aiUpgradeError();
     }
 
-    const body = await request.json();
-    const { productName } = body;
+    const parsedBody = await readBoundedJsonBody(request, MAX_AI_TEXT_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return Response.json(
+        { error: parsedBody.status === 413 ? 'La solicitud es demasiado grande' : 'Solicitud JSON no válida' },
+        { status: parsedBody.status }
+      );
+    }
+    const { productName } = parsedBody.value;
 
     if (!productName || typeof productName !== 'string') {
       return Response.json({ error: 'El nombre del producto es requerido' }, { status: 400 });

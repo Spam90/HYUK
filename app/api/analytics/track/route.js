@@ -11,17 +11,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { RateLimiters, clientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { MAX_ANALYTICS_BODY_BYTES, parseAnalyticsPayload, readBoundedAnalyticsBody } from '@/lib/analytics-validation.mjs';
 
 export const dynamic = 'force-dynamic';
-
-const ALLOWED_EVENTS = new Set([
-  'page_view',
-  'view_product',
-  'add_to_cart',
-  'checkout_start',
-  'purchase',
-  'whatsapp_click',
-]);
 
 export async function POST(request) {
   try {
@@ -29,21 +21,27 @@ export async function POST(request) {
     const rl = RateLimiters.analytics.check(`ip:${clientIp(request)}`);
     if (!rl.ok) return rateLimitResponse(rl.retryAfter);
 
-    const body = await request.json().catch(() => ({}));
-    const storeId = body?.storeId;
-    const event = body?.event;
+    const contentLength = Number(request.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_ANALYTICS_BODY_BYTES) {
+      return new NextResponse(null, { status: 204 });
+    }
 
-    if (!storeId || !event || typeof storeId !== 'string' || !ALLOWED_EVENTS.has(event)) {
+    const rawBody = await readBoundedAnalyticsBody(request);
+    if (rawBody === null) return new NextResponse(null, { status: 204 });
+    const parsed = parseAnalyticsPayload(rawBody);
+    if (!parsed.ok) {
       // No es un evento válido: responder 204 sin drama (nunca romper UX).
       return new NextResponse(null, { status: 204 });
     }
+
+    const { storeId, event, sessionId, metadata } = parsed.value;
 
     const supabase = createClient();
     const { error } = await supabase.from('analytics_events').insert({
       store_id: storeId,
       event,
-      session_id: typeof body?.sessionId === 'string' ? body.sessionId : null,
-      metadata: body?.metadata && typeof body.metadata === 'object' ? body.metadata : {},
+      session_id: sessionId,
+      metadata,
     });
 
     if (error) {

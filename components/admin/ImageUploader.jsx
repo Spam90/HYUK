@@ -19,7 +19,7 @@ export default function ImageUploader({
     if (!file) return;
 
     // Validar tipo
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
       setError('Por favor selecciona una imagen válida');
       return;
     }
@@ -130,7 +130,7 @@ export default function ImageUploader({
             <input
               id={`image-gallery-${uid}`}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               capture="environment"
               onChange={handleFileChange}
               className="hidden"
@@ -170,7 +170,7 @@ export default function ImageUploader({
                     Arrastra una imagen o sube desde tu dispositivo
                   </p>
                   <p className="text-xs text-text/50">
-                    PNG, JPG, WEBP hasta {Math.round(maxSize / 1024 / 1024)}MB
+                    PNG, JPG, WEBP, GIF hasta {Math.round(maxSize / 1024 / 1024)}MB
                   </p>
                 </div>
 
@@ -197,14 +197,14 @@ export default function ImageUploader({
             <input
               id={`image-gallery-${uid}`}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               onChange={handleFileChange}
               className="hidden"
             />
             <input
               id={`image-camera-${uid}`}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               capture="environment"
               onChange={handleFileChange}
               className="hidden"

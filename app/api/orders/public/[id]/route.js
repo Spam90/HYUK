@@ -17,6 +17,7 @@
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service-role';
 import { RateLimiters, clientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { projectPublicOrderItems } from '@/lib/public-order-projection.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,6 +80,26 @@ export async function GET(request, { params }) {
     }
     // Pedidos legacy (sin token): se permiten por UUID impredecible.
 
+    // Leer snapshots de BD y exponer únicamente nombre, cantidad y precio.
+    // Nunca devolver product_id, SKU, opciones internas ni el JSON bruto del carrito.
+    let { data: itemRows, error: itemError } = await admin
+      .from('order_items')
+      .select('product_name_snapshot, product_name, quantity, unit_price_snapshot, unit_price, total_price')
+      .eq('order_id', id);
+
+    if (itemError) {
+      // Compatibilidad con instalaciones anteriores a las columnas snapshot.
+      ({ data: itemRows, error: itemError } = await admin
+        .from('order_items')
+        .select('product_name, quantity, unit_price, total_price')
+        .eq('order_id', id));
+    }
+
+    const publicItems = projectPublicOrderItems(
+      itemError ? null : itemRows,
+      order.items,
+    );
+
     // Proyección MÍNIMA publicable (sin dirección/teléfono/interno).
     return NextResponse.json(
       {
@@ -87,7 +108,7 @@ export async function GET(request, { params }) {
           created_at: order.created_at,
           status: order.status,
           customer_name: order.customer_name,
-          items: order.items || [],
+          items: publicItems,
           total: order.total_amount,
           currency: order.currency || 'USD',
           notes: order.notes,

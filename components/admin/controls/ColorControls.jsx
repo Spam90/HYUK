@@ -4,6 +4,8 @@ import { Palette, Type, Square, Sun, Moon, Zap } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { COLOR_PRESETS, FONT_OPTIONS, BORDER_RADIUS_OPTIONS } from '@/lib/theme/defaults';
 
+const RADIUS_PREVIEW_PX = { 'rounded-none': '0px', 'rounded-lg': '8px', 'rounded-xl': '12px', 'rounded-2xl': '16px', 'rounded-3xl': '24px', 'rounded-full': '9999px' };
+
 export default function ColorControls({ settings, updateSettings }) {
   const { theme } = settings;
   const { setTheme } = useTheme();
@@ -134,7 +136,7 @@ export default function ColorControls({ settings, updateSettings }) {
             >
               <div
                 className="w-10 h-10 border-2 border-current"
-                style={{ borderRadius: radius.class === 'rounded-full' ? '9999px' : radius.class === 'rounded-none' ? '0px' : radius.class === 'rounded-lg' ? '8px' : '16px' }}
+                style={{ borderRadius: RADIUS_PREVIEW_PX[radius.class] || '16px' }}
               />
               <span className="text-xs font-medium text-text">{radius.label}</span>
             </button>
