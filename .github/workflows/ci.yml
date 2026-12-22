@@ -74,7 +74,7 @@ jobs:
       - name: Run admin auth boundary smoke tests
         shell: bash
         run: |
-          npm run dev -- --hostname 127.0.0.1 > /tmp/hyuk-admin-smoke.log 2>&1 &
+          ./node_modules/.bin/next dev --hostname 127.0.0.1 > /tmp/hyuk-admin-smoke.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in {1..60}; do
@@ -84,6 +84,9 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:3000/pricing >/dev/null
           HYUK_TEST_BASE_URL=http://127.0.0.1:3000 npm run test:admin-smoke
+          kill "$server_pid" 2>/dev/null || true
+          wait "$server_pid" 2>/dev/null || true
+          trap - EXIT
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://ci-check.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key-not-real
