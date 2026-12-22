@@ -480,7 +480,9 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                             </p>
                           </div>
                           <button
+                            type="button"
                             onClick={() => removeItem(item.key)}
+                            aria-label={`Eliminar ${item.name}`}
                             className="text-gray-400 hover:text-red-500 transition-colors p-1"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -491,8 +493,10 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                         <div className="flex items-center justify-between mt-2">
                           <div className="flex items-center gap-1 bg-white dark:bg-zinc-700 rounded-lg p-1 border border-gray-200 dark:border-zinc-600">
                             <motion.button
+                              type="button"
                               whileTap={{ scale: 0.85 }}
                               onClick={() => updateQuantity(item.key, item.quantity - 1)}
+                              aria-label="Disminuir cantidad"
                               className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-gray-100 dark:hover:bg-zinc-600 transition-colors"
                             >
                               <Minus className="w-3.5 h-3.5 text-gray-600 dark:text-gray-300" />
@@ -501,8 +505,10 @@ export default function CartDrawer({ store, settings, isOpen = true }) {
                               {item.quantity}
                             </span>
                             <motion.button
+                              type="button"
                               whileTap={{ scale: 0.85 }}
                               onClick={() => updateQuantity(item.key, item.quantity + 1)}
+                              aria-label="Aumentar cantidad"
                               className="w-7 h-7 rounded-md flex items-center justify-center text-white"
                               style={{ 
                                 backgroundColor: theme.primaryColor,
