@@ -225,7 +225,7 @@ const handleDeleteCoupon = async (id) => {
   };
 
   const getCouponStatus = (coupon) => {
-    if (!coupon.is_active) return { label: 'Inactivo', cls: 'bg-gray-100 text-gray-600' };
+    if (!coupon.is_active) return { label: 'Inactivo', cls: 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-gray-300' };
     if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
       return { label: 'Expirado', cls: 'bg-red-100 text-red-600' };
     }

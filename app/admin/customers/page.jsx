@@ -151,7 +151,7 @@ export default function CustomersPage() {
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
-                          <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-white shrink-0 ${isTop3 ? 'bg-gradient-to-r from-yellow-400 to-yellow-300 text-black' : 'bg-gray-300'}`}>
+                          <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-white shrink-0 ${isTop3 ? 'bg-gradient-to-r from-yellow-400 to-yellow-300 text-black' : 'bg-gray-300 dark:bg-zinc-700'}`}>
                             {c.name?.charAt(0)?.toUpperCase() || '—'}
                           </span>
                           <span className="font-medium text-gray-900 dark:text-white truncate">{c.name}</span>
@@ -210,17 +210,17 @@ export default function CustomersPage() {
                 onClick={() => setSelectedPhone(null)}
                 className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-zinc-800"
               >
-                <X className="w-5 h-5 text-gray-500" />
+                <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h4 className="font-bold text-gray-900 dark:text-white">Historial de pedidos</h4>
-                <span className="text-xs text-gray-500">{selectedPhone.orders} pedido(s)</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">{selectedPhone.orders} pedido(s)</span>
               </div>
               {customerOrders(selectedPhone.pc).length === 0 ? (
-                <p className="text-sm text-gray-500">No hay pedidos registrados.</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">No hay pedidos registrados.</p>
               ) : (
                 <div className="space-y-3">
                   {customerOrders(selectedPhone.pc).map((o) => (
@@ -229,8 +229,8 @@ export default function CustomersPage() {
                       className="rounded-2xl border border-[#e8eee7] bg-[#f8faf7] p-4 dark:border-zinc-800 dark:bg-zinc-900/70"
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="font-mono text-xs text-gray-500">#{String(o.id).slice(0, 8)}</span>
-                        <span className="text-xs text-gray-500">
+                        <span className="font-mono text-xs text-gray-500 dark:text-gray-400">#{String(o.id).slice(0, 8)}</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400">
                           {new Date(o.created_at).toLocaleDateString('es-DO', {
                             day: '2-digit',
                             month: 'short',
@@ -239,7 +239,7 @@ export default function CustomersPage() {
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-sm text-gray-500">
+                        <div className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
                           <ShoppingBag className="w-3.5 h-3.5" />
                           {Array.isArray(o.items) ? o.items.length : 0} productos ·{' '}
                           {o.status === 'completed'
