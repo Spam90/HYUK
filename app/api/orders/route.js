@@ -209,10 +209,15 @@ export async function POST(request) {
     }
     const input = parsed.value;
 
-    // 3) Cliente server-side. service_role (server-only) porque la RPC ya no
-    //    es ejecutable por `anon`; si no está configurado se degrada al cliente
-    //    SSR de cookies (funciona solo con esquemas previos a la migración 19).
-    const db = createServiceClient() || createClient();
+    // 3) La creación pública solo se ejecuta con service_role en el servidor.
+    //    Nunca degradar a un cliente anon/SSR: la RPC está cerrada a esos roles.
+    const db = createServiceClient();
+    if (!db) {
+      return json(
+        { ok: false, code: 'service_role_missing', error: 'El checkout no está disponible temporalmente.' },
+        503
+      );
+    }
 
     // 4) Tienda resuelta server-side + tienda ABIERTA (nunca solo en cliente).
     const { store, error: storeError } = await loadStoreForOrders(db, input);

@@ -15,6 +15,7 @@
 // =============================================================
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/service-role';
 import { createOrderPatchHandler } from '@/lib/admin-order-handler.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +48,7 @@ function json(body, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-const patchOrderStatus = createOrderPatchHandler({ createClient, json });
+const patchOrderStatus = createOrderPatchHandler({ createClient, createServiceClient, json });
 
 /** Lee el pedido filtrando por id + store_id del usuario autenticado. */
 async function fetchOwnOrder(supabase, orderId, storeId) {

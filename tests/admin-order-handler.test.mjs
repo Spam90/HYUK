@@ -5,10 +5,12 @@ import { createOrderPatchHandler } from '../lib/admin-order-handler.mjs';
 const ORDER_ID = '00000000-0000-4000-8000-000000000001';
 const STORE_ID = 'store-owner-1';
 
-function makeHarness({ user = { id: STORE_ID }, owned = true, rpcData = { ok: true, order: { id: ORDER_ID, status: 'preparing' } }, rpcError = null } = {}) {
+function makeHarness({ user = { id: STORE_ID }, owned = true, serviceAvailable = true, rpcData = { ok: true, order: { id: ORDER_ID, status: 'preparing' } }, rpcError = null } = {}) {
   const calls = { rpc: [], ownership: [] };
   const client = {
     auth: { getUser: async () => ({ data: { user }, error: null }) },
+  };
+  const admin = {
     from(table) {
       assert.equal(table, 'orders');
       const filters = {};
@@ -29,6 +31,7 @@ function makeHarness({ user = { id: STORE_ID }, owned = true, rpcData = { ok: tr
   };
   const handler = createOrderPatchHandler({
     createClient: () => client,
+    createServiceClient: () => serviceAvailable ? admin : null,
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
   });
   return { handler, calls };
@@ -85,4 +88,13 @@ test('database errors are sanitized as HTTP 500', async () => {
   const response = await invoke(handler);
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), { ok: false, error: 'Error interno al actualizar el pedido' });
+});
+
+
+test('service-role client is required after user authentication', async () => {
+  const { handler, calls } = makeHarness({ serviceAvailable: false });
+  const response = await invoke(handler);
+  assert.equal(response.status, 503);
+  assert.equal(calls.ownership.length, 0);
+  assert.equal(calls.rpc.length, 0);
 });

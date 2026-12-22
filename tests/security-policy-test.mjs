@@ -15,7 +15,12 @@ const schema = read('supabase/schema.sql');
 const migration13 = read('supabase/migrations/20240101000013_security_hardening.sql');
 const migration17 = read('supabase/migrations/20240101000017_orders_transitions.sql');
 const migration18 = read('supabase/migrations/20240101000018_idempotent_hardening.sql');
+const migration25 = read('supabase/migrations/20261222153915_harden_order_rpc_and_index_inventory_product.sql');
+const migration26 = read('supabase/migrations/20261222154152_restrict_order_status_rpc_to_service_role.sql');
+const migration27 = read('supabase/migrations/20261222154039_consolidate_catalog_rls_select_policies.sql');
 const ordersClient = read('lib/orders.js');
+const publicOrdersRoute = read('app/api/orders/route.js');
+const adminOrderRoute = read('app/api/orders/[id]/route.js');
 const customersClient = read('lib/customers.js');
 
 function policyStatements(sql) {
@@ -85,13 +90,42 @@ test('internal helpers cannot be executed by PUBLIC, anon or authenticated', () 
   assert.match(migration17, /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\._sync_order_items\(uuid\)\s+TO\s+authenticated/i);
 });
 
-test('RPC grants are narrow and checkout remains public', () => {
+test('historical migration 18 grants checkout RPC before server-side lockdown', () => {
   assert.match(migration18, /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_order_with_items[\s\S]*?FROM\s+PUBLIC/i);
   assert.match(migration18, /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_order_with_items[\s\S]*?TO\s+anon,\s*authenticated/i);
   assert.match(migration18, /REVOKE\s+EXECUTE\s+ON\s+FUNCTION\s+public\.set_order_status[\s\S]*?FROM\s+PUBLIC,\s*anon/i);
   assert.match(migration18, /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.set_order_status[\s\S]*?TO\s+authenticated,\s*service_role/i);
   assert.match(migration17, /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.create_order_with_items[\s\S]*?SECURITY\s+DEFINER/i);
   assert.match(migration17, /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.set_order_status[\s\S]*?SECURITY\s+DEFINER/i);
+});
+
+
+
+test('public order RPCs are service-role only after the server-side checkout migration', () => {
+  assert.match(migration25, /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.create_order_with_items[\s\S]*?FROM\s+PUBLIC,\s*anon,\s*authenticated/i);
+  assert.match(migration25, /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_order_with_items[\s\S]*?TO\s+service_role/i);
+  assert.match(migration26, /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.set_order_status[\s\S]*?FROM\s+PUBLIC,\s*anon,\s*authenticated/i);
+  assert.match(migration26, /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.set_order_status[\s\S]*?TO\s+service_role/i);
+  assert.match(migration25, /CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+idx_inventory_movements_product_id/i);
+  assert.doesNotMatch(ordersClient, /\.rpc\s*\(\s*['"]create_order_with_items['"]/);
+  assert.match(ordersClient, /fetch\(['"]\/api\/orders['"]/);
+});
+
+test('order routes require server-side service-role execution after user authorization', () => {
+  assert.match(publicOrdersRoute, /const\s+db\s*=\s*createServiceClient\(\)/);
+  assert.doesNotMatch(publicOrdersRoute, /createServiceClient\(\)\s*\|\|\s*createClient\(\)/);
+  assert.match(publicOrdersRoute, /service_role_missing/);
+  assert.match(adminOrderRoute, /createOrderPatchHandler\(\{\s*createClient,\s*createServiceClient,\s*json\s*\}\)/);
+  assert.match(ordersClient, /fetch\(['"]\/api\/orders['"]/);
+  assert.match(ordersClient, /fetch\(['"]\/api\/orders\//);
+});
+
+test('catalog RLS merges public and owner reads without duplicate SELECT policies', () => {
+  for (const table of ['categories', 'coupons', 'products', 'product_options', 'product_skus', 'profiles']) {
+    assert.match(migration27, new RegExp('CREATE\\s+POLICY\\s+(?:catalog_read_|owner_or_public_read_)\\w*\\s+ON\\s+public\\.' + table, 'i'));
+  }
+  assert.match(migration27, /CREATE\s+POLICY\s+owner_update_products[\s\S]*?WITH\s+CHECK/i);
+  assert.match(migration27, /CREATE\s+POLICY\s+owner_update_profiles[\s\S]*?WITH\s+CHECK/i);
 });
 
 test('customer upsert is trigger-bound, not callable from the public client', () => {

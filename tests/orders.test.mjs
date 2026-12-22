@@ -14,6 +14,7 @@ import {
   getNextStatus,
   translateOrderError,
   orderRpcError,
+  createOrder,
 } from '../lib/orders.js';
 
 describe('formatOrderStatus', () => {
@@ -97,5 +98,54 @@ describe('orderRpcError', () => {
     const err = orderRpcError({ code: 'order_insufficient_stock', status: 409 }, 'fallback');
     assert.equal(err.status, 409);
     assert.equal(err.code, 'order_insufficient_stock');
+  });
+});
+
+
+describe('createOrder — checkout público', () => {
+  it('envía el pedido a la API server-side y no llama RPC desde el navegador', async () => {
+    const previousFetch = globalThis.fetch;
+    let requestUrl = null;
+    let requestOptions = null;
+    globalThis.fetch = async (url, options) => {
+      requestUrl = url;
+      requestOptions = options;
+      return new Response(JSON.stringify({
+        ok: true,
+        order: { id: 'order-test-123', status: 'pending', tracking_token: 'safe-token' },
+      }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    try {
+      const result = await createOrder({
+        storeId: 'store-test-123',
+        customerName: 'Cliente',
+        customerPhone: '8095550101',
+        paymentMethod: 'cash',
+        items: [{
+          id: 'product-test-1',
+          quantity: 2,
+          price: 999999,
+          selectedOptions: [{ label: 'Grande', priceDelta: 999999 }],
+        }],
+      });
+
+      assert.equal(requestUrl, '/api/orders');
+      assert.equal(requestOptions.method, 'POST');
+      const body = JSON.parse(requestOptions.body);
+      assert.equal(body.storeId, 'store-test-123');
+      assert.equal(body.items[0].id, 'product-test-1');
+      assert.equal(body.items[0].quantity, 2);
+      assert.equal('price' in body.items[0], false);
+      assert.equal('priceDelta' in body.items[0].selectedOptions[0], false);
+      assert.equal(typeof body.idempotencyKey, 'string');
+      assert.ok(body.idempotencyKey.length >= 8);
+      assert.deepEqual(result, {
+        success: true,
+        order: { id: 'order-test-123', status: 'pending', tracking_token: 'safe-token' },
+      });
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
   });
 });
