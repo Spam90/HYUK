@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { hasAiFeatureAccess, aiUpgradeError } from '@/lib/ai-guard';
 import { RateLimiters, rateLimitResponse } from '@/lib/rate-limit';
 import { MAX_AI_IMAGE_BODY_BYTES, readBoundedJsonBody, validateGeneratedTheme } from '@/lib/ai-request-validation.mjs';
@@ -84,8 +84,7 @@ export async function POST(request) {
       );
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const genAI = new GoogleGenAI({ apiKey });
 
     const image = {
       inlineData: {
@@ -94,8 +93,11 @@ export async function POST(request) {
       },
     };
 
-    const result = await model.generateContent([SYSTEM_PROMPT, image]);
-    const text = result.response.text();
+    const result = await genAI.models.generateContent({
+      model: 'gemini-helium',
+      contents: [SYSTEM_PROMPT, image],
+    });
+    const text = result.text;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return Response.json(

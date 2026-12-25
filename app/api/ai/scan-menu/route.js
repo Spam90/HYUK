@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { hasAiFeatureAccess, aiUpgradeError } from '@/lib/ai-guard';
 import { RateLimiters, rateLimitResponse } from '@/lib/rate-limit';
 import { MAX_AI_IMAGE_BODY_BYTES, readBoundedJsonBody } from '@/lib/ai-request-validation.mjs';
@@ -90,8 +90,7 @@ export async function POST(request) {
       );
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const genAI = new GoogleGenAI({ apiKey });
 
     // Preparar el prompt con la imagen
     const prompt = `${SYSTEM_PROMPT}
@@ -114,9 +113,11 @@ export async function POST(request) {
       },
     };
 
-    const result = await model.generateContent([prompt, image]);
-    const response = await result.response;
-    let text = response.text();
+    const response = await genAI.models.generateContent({
+      model: 'gemini-helium',
+      contents: [prompt, image],
+    });
+    let text = response.text;
 
     // Limpiar la respuesta: extraer solo el JSON
     // Gemini puede envolver el JSON en bloques de código markdown

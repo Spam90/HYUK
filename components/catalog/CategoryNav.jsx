@@ -60,9 +60,10 @@ export default function CategoryNav({
             transition={{ type: 'spring', stiffness: 320, damping: 32 }}
           />
         )}
-        <div ref={navRef} className={navClasses}>
+        <div ref={navRef} className={navClasses} role="group" aria-label="Filtrar productos por categoría">
           {/* All Categories Button */}
         <button
+          type="button"
           ref={(el) => {
             if (el) buttonRefs.current['all'] = el;
           }}
@@ -90,6 +91,7 @@ export default function CategoryNav({
 
           return (
             <button
+              type="button"
               key={category.id}
               ref={(el) => {
                 if (el) buttonRefs.current[category.id] = el;

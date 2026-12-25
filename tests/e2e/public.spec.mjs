@@ -5,6 +5,8 @@ const publicPages = [
   { path: '/contact', heading: /soporte|ventas/i },
   { path: '/privacy', heading: /privacidad|privacy/i },
   { path: '/terms', heading: /términos|terms/i },
+  { path: '/login', heading: /inicia sesión/i },
+  { path: '/signup', heading: /crea tu cuenta/i },
 ];
 
 for (const pageCase of publicPages) {
@@ -29,11 +31,12 @@ test('the demo catalog is reachable as a public experience', async ({ page }) =>
 
 test('demo catalog product flows through cart quantity, total and removal', async ({ page }) => {
   await page.goto('/demo');
-  const addButton = page.getByRole('button', { name: /Agregar$/ }).first();
-  await expect(addButton).toBeVisible();
-  await addButton.click();
+  const productButton = page.getByRole('button', { name: 'Ver opciones del producto' }).first();
+  await expect(productButton).toBeVisible();
+  await productButton.click();
   const addToOrder = page.getByRole('button', { name: /Agregar al pedido/ });
-  await addToOrder.evaluate((button) => button.click());
+  await expect(addToOrder).toBeVisible();
+  await addToOrder.click();
 
   await expect(page.getByRole('heading', { name: 'Mi carrito' })).toBeVisible();
   const increase = page.getByRole('button', { name: /Aumentar cantidad/ }).first();

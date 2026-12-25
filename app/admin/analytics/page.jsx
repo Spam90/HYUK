@@ -9,6 +9,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { getDbStatus } from '@/lib/db-status';
+import { getDateKeyInTimeZone } from '@/lib/date-key.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,10 +112,10 @@ export default function AnalyticsPage() {
       for (let i = 6; i >= 0; i--) {
         const date = new Date(today);
         date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
+        const dateStr = getDateKeyInTimeZone(date);
         
         const daySales = orders?.filter(order => 
-          order.created_at.startsWith(dateStr)
+          getDateKeyInTimeZone(order.created_at) === dateStr
         ).reduce((sum, order) => sum + parseFloat(order.total_amount), 0) || 0;
 
         last7Days.push({

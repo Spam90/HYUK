@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { hasAiFeatureAccess, aiUpgradeError } from '@/lib/ai-guard';
 import { RateLimiters, rateLimitResponse } from '@/lib/rate-limit';
 import { MAX_AI_TEXT_BODY_BYTES, readBoundedJsonBody } from '@/lib/ai-request-validation.mjs';
@@ -50,17 +50,7 @@ export async function POST(request) {
       );
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
-    let model;
-    try {
-      model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-    } catch (modelErr) {
-      console.error('[ai] Modelo no disponible:', modelErr?.message);
-      return Response.json(
-        { error: 'No se pudo inicializar el modelo de IA. Contacta al administrador.' },
-        { status: 500 }
-      );
-    }
+    const genAI = new GoogleGenAI({ apiKey });
 
     const prompt = `
 Actúa como un experto en marketing de comercio electrónico.
@@ -77,9 +67,11 @@ Instrucciones:
 - Enfócate en lo que un cliente buscaría al leer la descripción
 `;
 
-    const result = await model.generateContent(prompt);
-    const response = await result.response;
-    const text = response.text();
+    const response = await genAI.models.generateContent({
+      model: 'gemini-helium',
+      contents: prompt,
+    });
+    const text = response.text;
 
     return Response.json({ success: true, description: text.trim() });
   } catch (error) {

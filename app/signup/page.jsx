@@ -11,19 +11,26 @@ export default function SignupPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   const handleSignup = async (e) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
+    setSuccess('');
 
     try {
       const supabase = createClient();
+      const urlParams = new URLSearchParams(window.location.search);
+      const requestedRedirect = urlParams.get('redirect');
+      const nextPath = requestedRedirect && requestedRedirect.startsWith('/') && !requestedRedirect.startsWith('//')
+        ? requestedRedirect
+        : '/onboarding';
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/admin/customize`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
           data: {
             full_name: name,
           },
@@ -33,7 +40,7 @@ export default function SignupPage() {
       if (error) throw error;
 
       // Crear perfil del usuario con settings por defecto
-      if (data.user) {
+      if (data.user && data.session) {
         const { error: profileError } = await supabase
           .from('profiles')
           .upsert({
@@ -83,6 +90,11 @@ export default function SignupPage() {
         if (profileError) throw profileError;
       }
 
+      if (!data.session) {
+        setSuccess('Cuenta creada. Revisa tu correo y confirma la dirección para continuar con la configuración de tu tienda.');
+        return;
+      }
+
       // Intentar iniciar sesión para asegurar que la sesión se mantenga
       // (especialmente si la confirmación de email está habilitada)
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -96,9 +108,7 @@ export default function SignupPage() {
 
       // Redirigir al onboarding, o a la ruta solicitada (?redirect=...)
       // p. ej. cuando el usuario llegó desde /pricing para suscribirse.
-      const urlParams = new URLSearchParams(window.location.search);
-      const redirect = urlParams.get('redirect');
-      window.location.href = redirect && redirect.startsWith('/') ? redirect : '/onboarding';
+      window.location.href = nextPath;
     } catch (err) {
       setError(err.message || 'Error al registrarse');
     } finally {
@@ -178,8 +188,13 @@ export default function SignupPage() {
             </div>
 
             {error && (
-              <div className="p-3 rounded-theme-lg bg-red-500/10 border border-red-500/20 text-sm text-red-400">
+              <div role="alert" className="p-3 rounded-theme-lg bg-red-500/10 border border-red-500/20 text-sm text-red-400">
                 {error}
+              </div>
+            )}
+            {success && (
+              <div role="status" className="p-3 rounded-theme-lg bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-400">
+                {success}
               </div>
             )}
 

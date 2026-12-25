@@ -107,7 +107,7 @@ export default function ProductModal({
             role="dialog"
             aria-modal="true"
             aria-label={`Personalizar ${product.name}`}
-            className="fixed bottom-0 left-0 right-0 z-[70] max-h-[92vh] overflow-hidden rounded-t-[2rem] border border-black/5 bg-white shadow-2xl dark:border-white/10 dark:bg-zinc-900 md:bottom-auto md:left-1/2 md:top-1/2 md:w-[min(92vw,680px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[2rem]"
+            className="fixed bottom-0 left-0 right-0 z-[70] max-h-[92vh] overflow-hidden rounded-t-[2rem] border border-black/5 bg-white shadow-2xl dark:border-white/10 dark:bg-zinc-900 md:inset-0 md:m-auto md:h-fit md:w-[min(92vw,680px)] md:rounded-[2rem]"
           >
             <div className="max-h-[86vh] overflow-y-auto">
               <div className="md:hidden flex justify-center pt-3 pb-1">

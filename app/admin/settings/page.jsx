@@ -84,13 +84,13 @@ export default function SettingsPage() {
         setFormData({
           // Información general
           business_name: profile.business_name || '',
-          description: profile.description || '',
+          description: settings.description || '',
           tagline: profile.tagline || '',
           phone_whatsapp: profile.phone_whatsapp || '',
-          phone_secondary: profile.phone_secondary || '',
+          phone_secondary: settings.phone_secondary || '',
           email: profile.email || user.email || '',
-          address: profile.address || '',
-          instagram_url: profile.instagram_url || '',
+          address: settings.address || '',
+          instagram_url: settings.instagram_url || '',
           // Logística
           delivery_enabled: settings.delivery_enabled ?? true,
           delivery_cost: settings.delivery_cost ?? 3.00,
@@ -140,16 +140,16 @@ export default function SettingsPage() {
         .update({
           // Información general
           business_name: formData.business_name,
-          description: formData.description,
           tagline: formData.tagline,
           phone_whatsapp: formData.phone_whatsapp,
-          phone_secondary: formData.phone_secondary,
           email: formData.email,
-          address: formData.address,
-          instagram_url: formData.instagram_url,
           // Configuración en settings JSONB
           settings: {
             ...(profile?.settings || {}),
+            description: formData.description,
+            phone_secondary: formData.phone_secondary,
+            address: formData.address,
+            instagram_url: formData.instagram_url,
             delivery_enabled: formData.delivery_enabled,
             delivery_cost: formData.delivery_cost,
             minimum_order: formData.minimum_order,

@@ -219,6 +219,8 @@ export default function ProductCardVariant({
         {/* Add to Cart Button - Mobile Always Visible */}
         {product.is_available && (onAddToCart || onProductClick) && (
           <motion.button
+            type="button"
+            aria-label={onProductClick ? 'Ver opciones del producto' : 'Agregar producto al pedido'}
             whileTap={{ scale: 0.95 }}
             onClick={() => (onProductClick || onAddToCart)(product)}
             className="

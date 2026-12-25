@@ -26,8 +26,14 @@ export default function LoginPage() {
       } else {
         // Redirigir al dashboard (o a la URL de redirect si existe)
         const urlParams = new URLSearchParams(window.location.search);
-        const redirect = urlParams.get('redirect');
-        window.location.href = redirect || '/admin/customize';
+        const requestedRedirect = urlParams.get('redirect');
+        const safeRedirect = !result.needsOnboarding
+          && requestedRedirect?.startsWith('/')
+          && !requestedRedirect.startsWith('//')
+          && !requestedRedirect.startsWith('/\\')
+          ? requestedRedirect
+          : result.needsOnboarding ? '/onboarding' : '/admin/customize';
+        window.location.href = safeRedirect;
       }
     } catch (err) {
       setError(err.message || 'Error al iniciar sesión');

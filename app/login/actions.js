@@ -2,6 +2,7 @@
 
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
+import { ensureProfileForUser } from '@/lib/auth/ensure-profile.mjs';
 
 /**
  * Login a través de Server Action usando las opciones de cookie emitidas por
@@ -27,12 +28,19 @@ export async function login(email, password) {
     }
   );
 
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
     console.error('[Login] Error de autenticación:', error.message);
     return { error: error.message };
   }
 
-  return { success: true };
+  try {
+    const profileState = await ensureProfileForUser(supabase, data.user);
+    return { success: true, needsOnboarding: profileState.needsOnboarding };
+  } catch (profileError) {
+    console.error('[Login] No se pudo preparar el perfil:', profileError.message);
+    await supabase.auth.signOut();
+    return { error: 'No se pudo preparar tu cuenta. Inténtalo de nuevo o contacta al soporte.' };
+  }
 }

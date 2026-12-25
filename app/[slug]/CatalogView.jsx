@@ -155,12 +155,14 @@ function CatalogContent({ store, categories, products, settings }) {
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return null;
     
-    const query = searchQuery.toLowerCase();
+    const query = searchQuery.trim().toLowerCase();
     return demoProducts.filter(product => 
       product.name.toLowerCase().includes(query) ||
       product.description?.toLowerCase().includes(query)
     );
   }, [searchQuery, demoProducts]);
+
+  const hasSearchQuery = searchQuery.trim().length > 0;
 
   return (
     <div className="min-h-screen bg-background text-text">
@@ -183,13 +185,16 @@ function CatalogContent({ store, categories, products, settings }) {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-text/30" />
                 <input
                   type="text"
+                  aria-label="Buscar productos"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar productos..."
                   className="w-full pl-11 pr-11 py-3.5 rounded-2xl border border-secondary/15 bg-card text-sm text-text placeholder:text-text/40 shadow-sm focus:outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition-all"
                 />
-                {searchQuery && (
+                {hasSearchQuery && (
                   <button
+                    type="button"
+                    aria-label="Limpiar búsqueda"
                     onClick={() => setSearchQuery('')}
                     className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-secondary/10 flex items-center justify-center hover:bg-secondary/20 transition-colors"
                   >
@@ -201,7 +206,7 @@ function CatalogContent({ store, categories, products, settings }) {
           </div>
 
           {/* Navegación de categorías */}
-          {demoCategories.length > 0 && !searchQuery && (
+          {demoCategories.length > 0 && !hasSearchQuery && (
             <CategoryNav
               categories={demoCategories}
               activeCategory={activeCategory}
@@ -216,10 +221,10 @@ function CatalogContent({ store, categories, products, settings }) {
               <div>
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-text/40">Nuestra selección</p>
                 <h2 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
-                  {searchQuery ? 'Resultados de búsqueda' : activeCategory ? (demoCategories.find((category) => category.id === activeCategory)?.name || 'Categoría') : 'Explora el catálogo'}
+                  {hasSearchQuery ? 'Resultados de búsqueda' : activeCategory ? (demoCategories.find((category) => category.id === activeCategory)?.name || 'Categoría') : 'Explora el catálogo'}
                 </h2>
                 <p className="mt-1.5 text-sm text-text/50">
-                  {searchQuery ? `Productos que coinciden con “${searchQuery}”.` : 'Encuentra algo que te guste y prepáralo para tu pedido.'}
+                  {hasSearchQuery ? `Productos que coinciden con “${searchQuery}”.` : 'Encuentra algo que te guste y prepáralo para tu pedido.'}
                 </p>
               </div>
               <span className="w-fit rounded-full border border-secondary/15 bg-card px-3.5 py-2 text-xs font-medium text-text/60">
@@ -227,7 +232,7 @@ function CatalogContent({ store, categories, products, settings }) {
               </span>
             </div>
             {/* Si estamos filtrando por categoría activa */}
-            {activeCategory && (
+            {activeCategory && !hasSearchQuery && (
               <motion.div
                 key={activeCategory}
                 initial={{ opacity: 0, y: 20 }}
@@ -265,7 +270,7 @@ function CatalogContent({ store, categories, products, settings }) {
             )}
 
             {/* Resultados de búsqueda */}
-            {searchQuery && (
+            {hasSearchQuery && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -298,7 +303,7 @@ function CatalogContent({ store, categories, products, settings }) {
             )}
 
             {/* Vista agrupada por categorías */}
-            {showGroupedLayout && !searchQuery && (
+            {showGroupedLayout && !hasSearchQuery && (
               <div className="space-y-14">
                 {groupedByCategory.map((group, groupIndex) => (
                   <motion.section
@@ -340,7 +345,7 @@ function CatalogContent({ store, categories, products, settings }) {
             )}
 
             {/* Vista simple (sin agrupar) */}
-                        {!showGroupedLayout && !activeCategory && (
+                        {!hasSearchQuery && !showGroupedLayout && !activeCategory && (
               <ProductGrid
                 products={filteredProducts}
                 settings={demoSettings}
